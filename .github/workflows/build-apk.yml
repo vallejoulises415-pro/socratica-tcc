@@ -1,0 +1,80 @@
+name: Compilar APK Debug
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-debug-apk:
+    name: Compilar APK de depuración
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v7
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Restaurar imágenes y fuentes desde base64
+        run: |
+          if [ -d assets-base64 ]; then
+            find assets-base64 -type f -name '*.b64' -print0 | while IFS= read -r -d '' src; do
+              rel="${src#assets-base64/}"
+              dst="${rel%.b64}"
+              if [ ! -f "$dst" ]; then
+                mkdir -p "$(dirname "$dst")"
+                base64 -d "$src" > "$dst"
+              fi
+            done
+          fi
+
+      - name: Generar debug.keystore si no existe
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Configurar Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Compilar APK de depuración
+        run: |
+          if [ -x ./gradlew ]; then
+            ./gradlew :app:assembleDebug --stacktrace
+          else
+            gradle :app:assembleDebug --stacktrace
+          fi
+
+      - name: Subir artefacto APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: socratica-tcc-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
