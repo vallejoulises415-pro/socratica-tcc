@@ -18,6 +18,8 @@
     <string name="mode_freud_subtitle">Expone tus mecanismos de defensa del yo y resistencias en vivo, con relevo calmado a la Dra. Elena (TCC).</string>
     <string name="mode_elena_title">Dra. Elena · Límites e impulsos</string>
     <string name="mode_elena_subtitle">Herramientas prácticas TCC y guiones listos cuando cuesta poner límites o frenar un impulso.</string>
+    <string name="mode_manipulation_title">Radar de manipulación</string>
+    <string name="mode_manipulation_subtitle">Cuanto más escribas, mejor se detectan tácticas (gaslighting, DARVO, culpa/FOG) con claves de Psicoanálisis y TCC.</string>
     <string name="start_session">Iniciar sesión</string>
     <string name="resume_session">Retomar sesión</string>
     <string name="record_sheet_title">Expediente en vivo</string>
@@ -29,6 +31,7 @@
     <string name="retry">Reintentar</string>
     <string name="sign_out">Cerrar sesión</string>
     <string name="chat_placeholder">Escribe tu respuesta con honestidad…</string>
+    <string name="chat_placeholder_manipulation">Escribe con detalle lo que te dijeron, citas literales y cómo te sentiste…</string>
     <string name="send_cd">Enviar mensaje</string>
     <string name="back_cd">Volver</string>
     <string name="open_record_cd">Abrir expediente en vivo</string>

@@ -10,7 +10,8 @@ import com.google.firebase.firestore.ServerTimestamp
 enum class SessionStartPreset {
     SOCRATIC_CBT,
     FREUD_DIVAN,
-    ELENA_LIMITS_IMPULSES
+    ELENA_LIMITS_IMPULSES,
+    MANIPULATION_RADAR
 }
 
 enum class SessionMode(val labelEs: String, val shortLabelEs: String) {
@@ -149,11 +150,19 @@ data class TherapySession(
             .filter { it.isNotEmpty() }
 
     @get:Exclude
+    val detectedManipulations: List<String>
+        get() = detectedPatterns
+            .filter { it.startsWith(MANIPULATION_PREFIX, ignoreCase = true) }
+            .map { it.substring(MANIPULATION_PREFIX.length).trim() }
+            .filter { it.isNotEmpty() }
+
+    @get:Exclude
     val unconsciousPatterns: List<String>
         get() = detectedPatterns
             .filter {
                 !it.startsWith(DEFENSE_PREFIX, ignoreCase = true) &&
-                    !it.startsWith(RESISTANCE_PREFIX, ignoreCase = true)
+                    !it.startsWith(RESISTANCE_PREFIX, ignoreCase = true) &&
+                    !it.startsWith(MANIPULATION_PREFIX, ignoreCase = true)
             }
             .map { item ->
                 if (item.startsWith(PATTERN_PREFIX, ignoreCase = true)) {
@@ -169,8 +178,16 @@ data class TherapySession(
         get() = parsedMode == SessionMode.FREUD_DIVAN &&
             handoverTriggered &&
             parsedActor == TherapistActor.ELENA_TCC &&
-            detectedPatterns.isEmpty() &&
+            defenseMechanisms.isEmpty() &&
+            detectedResistances.isEmpty() &&
+            unconsciousPatterns.isEmpty() &&
             overanalysisCount == 0L
+
+    @get:Exclude
+    val isManipulationFocusSession: Boolean
+        get() = title.contains("manipulación", ignoreCase = true) ||
+            title.contains("manipulacion", ignoreCase = true) ||
+            detectedManipulations.isNotEmpty()
 
     val progressFraction: Float
         get() = when {
@@ -201,6 +218,10 @@ data class TherapySession(
             appendLine("Debate 2 (Utilidad): ${utilitySummary.ifBlank { "—" }}")
             appendLine("Debate 3 (Lo peor que podría pasar): ${worstCaseSummary.ifBlank { "—" }}")
             appendLine("Debate 4 (Conclusión y ánimo final): ${userConclusion.ifBlank { "—" }} | ${finalEmotion.ifBlank { "—" }} ($finalIntensity%)")
+            if (detectedManipulations.isNotEmpty()) {
+                appendLine()
+                appendLine("Tácticas de manipulación detectadas: ${detectedManipulations.joinToString(" · ")}")
+            }
             appendLine()
             appendLine("Sello conductual (Acción concreta): ${concreteAction.ifBlank { "—" }}")
             appendLine("Acción cumplida: ${if (actionDone) "Sí" else "Pendiente"}")
@@ -208,10 +229,10 @@ data class TherapySession(
     } else {
         buildString {
             appendLine(
-                if (isDirectElenaSession) {
-                    "=== BITÁCORA TCC · LÍMITES Y CONTROL DE IMPULSOS ==="
-                } else {
-                    "=== BITÁCORA DIVÁN DE FREUD → REGULACIÓN TCC ==="
+                when {
+                    isDirectElenaSession -> "=== BITÁCORA TCC · LÍMITES Y CONTROL DE IMPULSOS ==="
+                    isManipulationFocusSession -> "=== BITÁCORA · RADAR DE MANIPULACIÓN (PSICOANÁLISIS + TCC) ==="
+                    else -> "=== BITÁCORA DIVÁN DE FREUD → REGULACIÓN TCC ==="
                 }
             )
             appendLine("Título: $title")
@@ -221,6 +242,9 @@ data class TherapySession(
                 appendLine("Mecanismos de defensa del yo: ${if (defenseMechanisms.isEmpty()) "—" else defenseMechanisms.joinToString(" · ")}")
                 appendLine("Resistencias señaladas: ${if (detectedResistances.isEmpty()) "—" else detectedResistances.joinToString(" · ")}")
                 appendLine("Sueños / Lapsus / Patrones: ${if (unconsciousPatterns.isEmpty()) "—" else unconsciousPatterns.joinToString(" · ")}")
+            }
+            if (detectedManipulations.isNotEmpty() || isManipulationFocusSession) {
+                appendLine("Tácticas de manipulación detectadas: ${if (detectedManipulations.isEmpty()) "—" else detectedManipulations.joinToString(" · ")}")
             }
             appendLine("Perfil de impulso: ${parsedImpulseType.labelEs}")
             appendLine("Técnica y herramientas prácticas TCC: ${regulationTechnique.ifBlank { "—" }}")
@@ -233,13 +257,25 @@ data class TherapySession(
         const val DEFENSE_PREFIX = "Defensa: "
         const val RESISTANCE_PREFIX = "Resistencia: "
         const val PATTERN_PREFIX = "Patrón: "
+        const val MANIPULATION_PREFIX = "Manipulación: "
 
         private const val MAX_ENTRY_LENGTH = 120
         private const val MAX_PACKED_ITEMS = 20
 
         private fun stripCategoryPrefixes(raw: String): String {
             var clean = raw.trim()
-            val prefixes = listOf(DEFENSE_PREFIX, RESISTANCE_PREFIX, PATTERN_PREFIX, "Defensa:", "Resistencia:", "Patrón:", "Patron:")
+            val prefixes = listOf(
+                DEFENSE_PREFIX,
+                RESISTANCE_PREFIX,
+                PATTERN_PREFIX,
+                MANIPULATION_PREFIX,
+                "Defensa:",
+                "Resistencia:",
+                "Patrón:",
+                "Patron:",
+                "Manipulación:",
+                "Manipulacion:"
+            )
             var stripped = true
             while (stripped) {
                 stripped = false
@@ -269,26 +305,56 @@ data class TherapySession(
             return result
         }
 
+        fun packSocraticManipulations(manipulations: List<String>): List<String> =
+            formatCategoryItems(manipulations, MANIPULATION_PREFIX).take(10)
+
         fun packFreudObservations(
             patterns: List<String>,
             defenses: List<String>,
-            resistances: List<String>
+            resistances: List<String>,
+            manipulations: List<String> = emptyList()
         ): List<String> {
             val cleanDefenses = formatCategoryItems(defenses, DEFENSE_PREFIX)
             val cleanResistances = formatCategoryItems(resistances, RESISTANCE_PREFIX)
             val cleanPatterns = formatCategoryItems(patterns, PATTERN_PREFIX)
+            val cleanManipulations = formatCategoryItems(manipulations, MANIPULATION_PREFIX)
 
-            val selectedDefenses = cleanDefenses.take(7)
-            val selectedResistances = cleanResistances.take(7)
-            val selectedPatterns = cleanPatterns.take(6)
+            if (cleanManipulations.isEmpty()) {
+                val selectedDefenses = cleanDefenses.take(7)
+                val selectedResistances = cleanResistances.take(7)
+                val selectedPatterns = cleanPatterns.take(6)
+
+                val packed = mutableListOf<String>()
+                packed.addAll(selectedDefenses)
+                packed.addAll(selectedResistances)
+                packed.addAll(selectedPatterns)
+
+                if (packed.size < MAX_PACKED_ITEMS) {
+                    val leftovers = cleanDefenses.drop(selectedDefenses.size) +
+                        cleanResistances.drop(selectedResistances.size) +
+                        cleanPatterns.drop(selectedPatterns.size)
+                    for (item in leftovers) {
+                        if (packed.size >= MAX_PACKED_ITEMS) break
+                        packed.add(item)
+                    }
+                }
+                return packed.take(MAX_PACKED_ITEMS)
+            }
+
+            val selectedManipulations = cleanManipulations.take(5)
+            val selectedDefenses = cleanDefenses.take(5)
+            val selectedResistances = cleanResistances.take(5)
+            val selectedPatterns = cleanPatterns.take(5)
 
             val packed = mutableListOf<String>()
+            packed.addAll(selectedManipulations)
             packed.addAll(selectedDefenses)
             packed.addAll(selectedResistances)
             packed.addAll(selectedPatterns)
 
             if (packed.size < MAX_PACKED_ITEMS) {
-                val leftovers = cleanDefenses.drop(selectedDefenses.size) +
+                val leftovers = cleanManipulations.drop(selectedManipulations.size) +
+                    cleanDefenses.drop(selectedDefenses.size) +
                     cleanResistances.drop(selectedResistances.size) +
                     cleanPatterns.drop(selectedPatterns.size)
                 for (item in leftovers) {
@@ -334,7 +400,8 @@ data class SocraticAiResult(
     val finalIntensity: Int,
     val concreteAction: String,
     val recommendedToolCategory: String = "NONE",
-    val practicalToolTip: String = ""
+    val practicalToolTip: String = "",
+    val detectedManipulations: List<String> = emptyList()
 )
 
 data class FreudAiResult(
@@ -348,6 +415,7 @@ data class FreudAiResult(
     val detectedPatterns: List<String>,
     val defenseMechanisms: List<String> = emptyList(),
     val resistances: List<String> = emptyList(),
+    val detectedManipulations: List<String> = emptyList(),
     val overanalysisCount: Int,
     val impulseType: String,
     val regulationTechnique: String,

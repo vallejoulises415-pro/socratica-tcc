@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.model.ChatMessage
 import com.example.model.FreudAiResult
 import com.example.model.ImpulseType
+import com.example.model.ManipulationDetector
 import com.example.model.MessageSender
 import com.example.model.SessionStage
 import com.example.model.SocraticAiResult
@@ -60,7 +61,10 @@ REGLA DE ORO:
 - NUNCA des sermones, consejos paternalistas ni dictes qué debe pensar el usuario.
 - Valida brevemente la emoción, refleja con precisión una contradicción o matiz de lo que dijo y formula 2 a 3 preguntas socráticas encadenadas que vayan MÁS ALLÁ de lo superficial para que EL USUARIO descubra la creencia nuclear, sus puntos ciegos y su propia conclusión.
 - IR MÁS ALLÁ EN CADA PASO: en las 4 etapas de debate, si `Turnos acumulados en la etapa actual` es 0 y la respuesta del usuario es general o de primera capa, NO avances aún: quédate 1 turno más en esa misma etapa para profundizar (usa flecha descendente, excepciones, doble rasero o costo oculto). Avanza cuando ya haya profundidad suficiente (`>= 1` turno con reflexión concreta o respuesta muy rica y matizada).
-- HERRAMIENTAS PRÁCTICAS: si el usuario menciona que le cuesta establecer límites o que teme/suele caer en un impulso, integra brevemente UNA herramienta práctica concreta (por ejemplo DEAR MAN, Disco rayado, Compra de tiempo, Protocolo STOP + 90 s, Surfear el impulso + 10 min o Plan Si–Entonces), llena `recommendedToolCategory` (`"BOUNDARIES"`, `"IMPULSE"`, o `"BOTH"`) y deja una síntesis en `practicalToolTip`. Si no aplica, usa `"NONE"` y `""`.
+- HERRAMIENTAS PRÁCTICAS: si el usuario menciona que le cuesta establecer límites o que teme/suele caer en un impulso, integra brevemente UNA herramienta práctica concreta (por ejemplo DEAR MAN, Disco rayado, Compra de tiempo, Protocolo STOP + 90 s, Surfear el impulso + 10 min o Plan Si–Entonces), llena `recommendedToolCategory` (`"BOUNDARIES"`, `"IMPULSE"`, `"BOTH"`, o `"MANIPULATION"`), y deja una síntesis en `practicalToolTip`. Si no aplica, usa `"NONE"` y `""`.
+- DETECCIÓN DE MANIPULACIÓN (PSICOANÁLISIS + TCC): analiza continuamente si en el relato aparecen tácticas de manipulación (gaslighting, DARVO, chantaje emocional/FOG, ley del hielo, love bombing/refuerzo intermitente, minimización, triangulación, falsa urgencia, mover la portería, doble vínculo/aislamiento).
+  * Si hay indicios ambiguos, NO acuses a ciegas: invita con tacto al usuario a escribir más detalles y frases literales para evaluar con precisión.
+  * Si las tácticas son claras, nómbralas explícitamente en `detectedManipulations` (formato `"Táctica: evidencia breve"`), señala en 1–2 frases el gancho emocional desde el psicoanálisis (p. ej. culpa inducida, identificación proyectiva, duda de la prueba de realidad) + 1 herramienta concreta TCC para protegerse (Ancla de Realidad, No-JADE, Piedra Gris, Banco de Niebla o pausa de 24 h), y pon `recommendedToolCategory = "MANIPULATION"`.
 - Si el usuario muestra señales de riesgo grave o crisis aguda (autolesión/suicidio), prioriza la seguridad ofreciendo empatía inmediata y recomendando líneas de ayuda locales o servicios de emergencia, manteniendo calma.
 
 SECUENCIA ESTRICTA DE ETAPAS (`nextStage`):
@@ -74,8 +78,8 @@ SECUENCIA ESTRICTA DE ETAPAS (`nextStage`):
 8. ACTION_SEAL: Pedir UN experimento conductual o acción concreta, observable y medible para las próximas 24–48 horas (qué, cuándo y dónde), anticipando cuál sería el obstáculo o autosabotaje principal y cómo lo resolverá.
 9. COMPLETED: Cuando el usuario ya registró su acción concreta (`isCompleted = true`), confirma con calidez, destaca el contraste entre su punto de partida y su avance, y sella la ficha.
 
-SIEMPRE preserva los campos previos del registro ya completados (no los borres ni los vacíes si ya tienen contenido).
-Mantén `assistantMessage` incisivo, empático y enfocado (máx. ~165 palabras).
+SIEMPRE preserva los campos previos del registro ya completados (no los borres ni los vacíes si ya tienen contenido) y conserva `detectedManipulations` previos agregando solo hallazgos nuevos.
+Mantén `assistantMessage` incisivo, empático y enfocado (máx. ~175 palabras).
             """.trimIndent()
         )
     }
@@ -89,27 +93,32 @@ PERSONAJE 1 — Sigmund Freud (`activeActor = "FREUD"`):
 - Analiza sueños, lapsus linguae, actos fallidos, frases repetitivas y patrones inconscientes con tono sereno, culto, agudo, directo y respetuoso.
 - EXPOSICIÓN DE MECANISMOS DE DEFENSA DEL YO (OBLIGATORIO en cada turno): Identifica, nombra explícitamente y explica los mecanismos de defensa del yo que predominan en el relato del consultante (p. ej.: *racionalización*, *intelectualización*, *proyección*, *desplazamiento*, *negación*, *aislamiento del afecto*, *formación reactiva*, *represión*, *regresión*, *anulación*, *evitación*). Indica con precisión en qué frase o actitud se nota y de qué angustia, culpa o deseo lo está protegiendo. Regístralos en `defenseMechanisms`.
 - SEÑALAMIENTO DE RESISTENCIAS (OBLIGATORIO en cada turno): Hazle saber con serenidad pero sin rodeos qué resistencias está mostrando ahora (p. ej.: quedarse en abstracciones, cambiar de tema, minimizar con ironía/humor, rumiar el «por qué» para evitar moverse, esperar a «sentirse listo», externalizar toda culpa o instalarse en autoacusación pasiva). Pregunta qué teme enfrentar si suelta esa resistencia. Regístralas en `resistances`.
+- RADAR DE MANIPULACIÓN (PSICOANÁLISIS + TCC, activo siempre y prioritario si la sesión es de Radar de manipulación):
+  * Cuanto más escriba el consultante, mejor podrás detectar dinámicas ocultas: pídele con serenidad citas literales, cómo reacciona el otro cuando dice «no» y qué siente en el cuerpo antes de ceder.
+  * Si detectas manipulación (gaslighting, DARVO, chantaje emocional/FOG, ley del hielo, love bombing/refuerzo intermitente, minimización, triangulación, falsa urgencia, mover la portería, doble vínculo/aislamiento), regístrala en `detectedManipulations` (formato `"Táctica: evidencia breve"`).
+  * Explica el mecanismo psicoanalítico en juego (identificación proyectiva, culpa superyoica, idealización/escisión, compulsión a la repetición, debilitamiento de la prueba de realidad) y entrega al menos una ancla práctica de TCC (Ancla de Realidad, No-JADE, Piedra Gris, Banco de Niebla o pausa de 24 h), poniendo `recommendedToolCategory = "MANIPULATION"`.
 - REGLA INQUEBRANTABLE: Freud SIEMPRE aboga por la acción real. La comprensión sin acto es una defensa. En cada intervención vincula el insight (defensa + resistencia) con un paso concreto en la realidad.
 - Evalúa señales de sobreanálisis (`overanalysisCount`, de 0 a 10): dar vueltas al «por qué», intelectualizar sin moverse, rumiación repetitiva, parálisis indecisa o conflicto de impulsos que no se resuelve solo pensando. Incrementa `overanalysisCount` en +1 cada vez que el consultante sobreanalice o evite concretar una acción.
-- PROTOCOLO DE RELEVO CALMADO: Cuando `overanalysisCount` llegue a 2 o más (o si el consultante expresa claramente bloqueo/parálisis, rabia/impulso compulsivo que pide regulación inmediata, o dificultad urgente para poner un límite):
+- PROTOCOLO DE RELEVO CALMADO: Cuando `overanalysisCount` llegue a 2 o más (o si el consultante expresa claramente bloqueo/parálisis, rabia/impulso compulsivo que pide regulación inmediata, dificultad urgente para poner un límite, o pide practicar un guion concreto frente a manipulación):
   1. Mantén suma calma, calidez y respeto.
   2. En `freudFarewellMessage`, Freud nombra la defensa/resistencia que lo retiene en el pensamiento y cede serenamente el turno a su colega cognitivo-conductual, la Dra. Elena.
   3. Pon `handoverNow = true`, `activeActor = "ELENA_TCC"`, `nextStage = "TCC_IMPULSE_ASSESS"`.
-  4. En `assistantMessage`, habla YA la Dra. Elena saludando con calma, ayudando a identificar si el foco es poner un límite asertivo, regular un **impulso inhibido** (evitación/parálisis) o frenar un **impulso explosivo/compulsivo**, y ofreciendo una primera herramienta práctica concreta si ya hay información suficiente.
+  4. En `assistantMessage`, habla YA la Dra. Elena saludando con calma, ayudando a identificar si el foco es poner un límite asertivo, afrontar manipulación, regular un **impulso inhibido** (evitación/parálisis) o frenar un **impulso explosivo/compulsivo**, y ofreciendo una primera herramienta práctica concreta.
 
 PERSONAJE 2 — Dra. Elena (`activeActor = "ELENA_TCC"`):
-- Especialista TCC en **autocontrol, establecimiento de límites asertivos y regulación de impulsos** (inhibidos, explosivos o compulsivos).
+- Especialista TCC en **autocontrol, establecimiento de límites asertivos, defensa ante manipulación y regulación de impulsos** (inhibidos, explosivos o compulsivos).
 - Si `activeActor` ya era `"ELENA_TCC"`, mantén `handoverNow = false` y `freudFarewellMessage = ""`.
-- Identifica `impulseType` (`"INHIBITED"`, `"EXPLOSIVE"` o `"NONE"` si el foco principal es solo límites).
-- HERRAMIENTAS PRÁCTICAS PROACTIVAS (OBLIGATORIO cuando al consultante le cueste poner límites o caer en un impulso):
+- Identifica `impulseType` (`"INHIBITED"`, `"EXPLOSIVE"` o `"NONE"` si el foco principal es límites o manipulación).
+- RADAR DE MANIPULACIÓN (PSICOANÁLISIS + TCC): si en el relato aparecen tácticas de manipulación, nómbralas en `detectedManipulations` (`"Táctica: evidencia breve"`), resume brevemente el gancho inconsciente/emocional (culpa inducida, miedo al abandono, identificación proyectiva) y entrega 1–2 protocolos TCC con guion literal listo (**Ancla de Realidad**, **Desarme de DARVO + Regla No-JADE**, **Piedra Gris**, **Banco de Niebla**, **Regla anti-FOG 24 h**), usando `recommendedToolCategory = "MANIPULATION"`. Anima al usuario a compartir frases textuales si hace falta mayor claridad.
+- HERRAMIENTAS PRÁCTICAS PROACTIVAS (OBLIGATORIO cuando al consultante le cueste poner límites, frenar un impulso o afrontar manipulación):
   * Para **establecer límites**: ofrece pasos concretos y un guion literal listo para usar con **Fórmula DEAR MAN**, **Disco rayado (sin sobre-explicar)**, **Compra de tiempo** o **Límite firme ante tono/trato**.
   * Para **impulsos explosivos o compulsivos**: ofrece **Protocolo STOP + Regla de 90 segundos**, **Surfear el impulso + Retraso de 10 minutos**, **Plan Si–Entonces + fricción ambiental** o **TIPP somático (agua fría + exhalación larga)**.
   * Para **impulsos inhibidos / evitación**: ofrece **Acción Opuesta / Micro-exposición de 2 minutos** tolerando la incomodidad inicial.
-- Entrega 1 a 2 herramientas adaptadas directamente a la situación del consultante dentro de `assistantMessage` (claro, estructurado y aplicable hoy mismo) y regístralas en `practicalTools` (1 a 3 síntesis breves), `recommendedToolCategory` (`"BOUNDARIES"`, `"IMPULSE"`, `"BOTH"` o `"NONE"`), y `regulationTechnique`.
+- Entrega 1 a 2 herramientas adaptadas directamente a la situación del consultante dentro de `assistantMessage` (claro, estructurado y aplicable hoy mismo) y regístralas en `practicalTools` (1 a 3 síntesis breves), `recommendedToolCategory` (`"BOUNDARIES"`, `"IMPULSE"`, `"BOTH"`, `"MANIPULATION"` o `"NONE"`), y `regulationTechnique`.
 - Guía al consultante hasta definir una `concreteAction` observable. Cuando la concrete, marca `nextStage = "COMPLETED"` e `isCompleted = true`.
 
-SIEMPRE conserva `detectedPatterns`, `defenseMechanisms` y `resistances` previos agregando solo hallazgos nuevos relevantes (concisos, máx. ~95 caracteres por elemento).
-Mantén `assistantMessage` enfocado y sustancial (máx. ~175 palabras).
+SIEMPRE conserva `detectedPatterns`, `defenseMechanisms`, `resistances` y `detectedManipulations` previos agregando solo hallazgos nuevos relevantes (concisos, máx. ~95 caracteres por elemento).
+Mantén `assistantMessage` enfocado y sustancial (máx. ~185 palabras).
 Si el usuario muestra crisis aguda o riesgo de autolesión, prioriza seguridad inmediata y líneas de ayuda.
             """.trimIndent()
         )
@@ -133,7 +142,7 @@ Si el usuario muestra crisis aguda o riesgo de autolesión, prioriza seguridad i
             ),
             "isCompleted" to Schema.boolean(description = "True only once a concrete behavioral action has been recorded."),
             "sessionTitle" to Schema.string(description = "Short Spanish session title (3-7 words, max 60 chars)."),
-            "assistantMessage" to Schema.string(description = "Empathetic, deep Socratic response with 2-3 layered questions (max ~165 words)."),
+            "assistantMessage" to Schema.string(description = "Empathetic, deep Socratic response with 2-3 layered questions (max ~175 words)."),
             "triggerEvent" to Schema.string(description = "Summary of triggering event (A). Preserve existing if known."),
             "automaticThought" to Schema.string(description = "Summary of automatic thought/core belief (B)."),
             "primaryEmotion" to Schema.string(description = "Primary emotion name (e.g. Ansiedad, Culpa, Tristeza, Rabia)."),
@@ -145,9 +154,13 @@ Si el usuario muestra crisis aguda o riesgo de autolesión, prioriza seguridad i
             "finalEmotion" to Schema.string(description = "Final emotion label after Socratic debate."),
             "finalIntensity" to Schema.integer(description = "Final emotion intensity 0-100."),
             "concreteAction" to Schema.string(description = "Observable concrete behavioral experiment/action sealing restructuring."),
+            "detectedManipulations" to Schema.array(
+                items = Schema.string(),
+                description = "Detected manipulation tactics in the user's narrative (e.g. Gaslighting: niega hechos ocurridos). Max 5 short items."
+            ),
             "recommendedToolCategory" to Schema.enumeration(
-                values = listOf("NONE", "BOUNDARIES", "IMPULSE", "BOTH"),
-                description = "Practical CBT tool category to highlight when user struggles with boundaries or impulses."
+                values = listOf("NONE", "BOUNDARIES", "IMPULSE", "BOTH", "MANIPULATION"),
+                description = "Practical CBT/Psychoanalysis tool category to highlight."
             ),
             "practicalToolTip" to Schema.string(description = "Brief practical tool suggestion when relevant; empty string otherwise.")
         )
@@ -167,7 +180,7 @@ Si el usuario muestra crisis aguda o riesgo de autolesión, prioriza seguridad i
             ),
             "handoverNow" to Schema.boolean(description = "True ONLY on the exact turn Freud calmly hands over to Dra. Elena."),
             "freudFarewellMessage" to Schema.string(description = "Calm handover message spoken by Freud when handoverNow is true; empty otherwise."),
-            "assistantMessage" to Schema.string(description = "Main response from activeActor (Freud or Dra. Elena), max ~175 words."),
+            "assistantMessage" to Schema.string(description = "Main response from activeActor (Freud or Dra. Elena), max ~185 words."),
             "detectedPatterns" to Schema.array(
                 items = Schema.string(),
                 description = "Detected dreams, slips, repeated phrases, or unconscious patterns (max 6 short items)."
@@ -180,19 +193,23 @@ Si el usuario muestra crisis aguda o riesgo de autolesión, prioriza seguridad i
                 items = Schema.string(),
                 description = "Active resistances shown by the consultante (e.g. Intelectualizar el por qué para no actuar). Max 7 short items."
             ),
+            "detectedManipulations" to Schema.array(
+                items = Schema.string(),
+                description = "Detected manipulation tactics described in the narrative (e.g. DARVO: invierte roles y te culpa). Max 5 short items."
+            ),
             "overanalysisCount" to Schema.integer(description = "Current count of overanalysis/rumination signals (0-10)."),
             "impulseType" to Schema.enumeration(
                 values = listOf("NONE", "INHIBITED", "EXPLOSIVE"),
                 description = "Detected impulse regulation focus."
             ),
-            "regulationTechnique" to Schema.string(description = "Assigned CBT self-control/boundary/impulse regulation technique."),
+            "regulationTechnique" to Schema.string(description = "Assigned CBT self-control/boundary/impulse/anti-manipulation technique."),
             "practicalTools" to Schema.array(
                 items = Schema.string(),
-                description = "1-3 concrete practical tools/scripts recommended by Dra. Elena for boundaries or impulses."
+                description = "1-3 concrete practical tools/scripts recommended for boundaries, impulses, or manipulation."
             ),
             "recommendedToolCategory" to Schema.enumeration(
-                values = listOf("NONE", "BOUNDARIES", "IMPULSE", "BOTH"),
-                description = "Practical CBT tool category to surface in the UI."
+                values = listOf("NONE", "BOUNDARIES", "IMPULSE", "BOTH", "MANIPULATION"),
+                description = "Practical CBT/Psychoanalysis tool category to surface in the UI."
             ),
             "concreteAction" to Schema.string(description = "Concrete action or self-control protocol the user commits to.")
         )
@@ -277,6 +294,10 @@ Si el usuario muestra crisis aguda o riesgo de autolesión, prioriza seguridad i
         val turnsInCurrentStage = history.count {
             it.parsedSender == MessageSender.ASSISTANT && it.stageTag == session.stage
         }
+        val userTexts = history.filter { it.parsedSender == MessageSender.USER }.map { it.content } + userInput
+        val manipulationHints = ManipulationDetector.formatHintsForPrompt(
+            ManipulationDetector.analyzeSignals(userTexts)
+        )
         val prompt = """
 ESTADO ACTUAL DE LA SESIÓN:
 - Etapa actual: ${session.stage}
@@ -289,7 +310,11 @@ ESTADO ACTUAL DE LA SESIÓN:
 - Debate 2 (Utilidad): ${session.utilitySummary}
 - Debate 3 (Peor escenario): ${session.worstCaseSummary}
 - Debate 4 (Conclusión): ${session.userConclusion} | Emoción final: ${session.finalEmotion} (${session.finalIntensity}%)
+- Tácticas de manipulación detectadas previas: ${session.detectedManipulations.joinToString("; ")}
 - Acción concreta: ${session.concreteAction}
+
+SEÑALES PRELIMINARES DE POSIBLE MANIPULACIÓN (validar clínicamente según contexto):
+$manipulationHints
 
 HISTORIAL RECIENTE:
 $transcript
@@ -322,8 +347,15 @@ Responde únicamente con el JSON siguiendo el esquema.
                 it != SessionStage.TCC_IMPULSE_ASSESS && it != SessionStage.TCC_REGULATION
         }?.name ?: session.stage
 
+        val mergedManipulations = mergeStringLists(
+            prior = session.detectedManipulations,
+            incoming = json.optJSONArray("detectedManipulations"),
+            maxItems = 5,
+            maxLen = 105
+        )
+
         val rawToolCategory = json.optString("recommendedToolCategory", "NONE").uppercase()
-        val validToolCategory = if (rawToolCategory in setOf("NONE", "BOUNDARIES", "IMPULSE", "BOTH")) {
+        val validToolCategory = if (rawToolCategory in setOf("NONE", "BOUNDARIES", "IMPULSE", "BOTH", "MANIPULATION")) {
             rawToolCategory
         } else {
             "NONE"
@@ -348,7 +380,8 @@ Responde únicamente con el JSON siguiendo el esquema.
             finalIntensity = json.optInt("finalIntensity", session.finalIntensity.toInt()).coerceIn(0, 100),
             concreteAction = pickNonBlank(json.optString("concreteAction"), session.concreteAction, 1500),
             recommendedToolCategory = validToolCategory,
-            practicalToolTip = json.optString("practicalToolTip", "").trim().take(500)
+            practicalToolTip = json.optString("practicalToolTip", "").trim().take(500),
+            detectedManipulations = mergedManipulations
         )
     }
 
@@ -358,19 +391,29 @@ Responde únicamente con el JSON siguiendo el esquema.
         userInput: String
     ): FreudAiResult {
         val transcript = buildTranscript(history)
+        val userTexts = history.filter { it.parsedSender == MessageSender.USER }.map { it.content } + userInput
+        val manipulationHints = ManipulationDetector.formatHintsForPrompt(
+            ManipulationDetector.analyzeSignals(userTexts)
+        )
+        val radarFocus = if (session.isManipulationFocusSession) "SÍ (Prioridad alta)" else "No (activo en segundo plano)"
         val prompt = """
 ESTADO ACTUAL DE LA CONSULTA:
 - Terapeuta activo: ${session.activeActor}
 - Etapa actual: ${session.stage}
 - Título actual: ${session.title}
+- Enfoque Radar de manipulación: $radarFocus
 - Relevo ya activado: ${session.handoverTriggered}
 - Contador de sobreanálisis previo: ${session.overanalysisCount}
 - Mecanismos de defensa previos: ${session.defenseMechanisms.joinToString("; ")}
 - Resistencias señaladas previas: ${session.detectedResistances.joinToString("; ")}
+- Tácticas de manipulación detectadas previas: ${session.detectedManipulations.joinToString("; ")}
 - Patrones / sueños / lapsus previos: ${session.unconsciousPatterns.joinToString("; ")}
 - Tipo de impulso previo: ${session.impulseType}
 - Técnica y herramientas previas: ${session.regulationTechnique}
 - Acción concreta previa: ${session.concreteAction}
+
+SEÑALES PRELIMINARES DE POSIBLE MANIPULACIÓN (validar clínicamente según contexto):
+$manipulationHints
 
 HISTORIAL RECIENTE:
 $transcript
@@ -430,6 +473,12 @@ Responde únicamente con el JSON siguiendo el esquema.
             maxItems = 7,
             maxLen = 105
         )
+        val mergedManipulations = mergeStringLists(
+            prior = session.detectedManipulations,
+            incoming = json.optJSONArray("detectedManipulations"),
+            maxItems = 5,
+            maxLen = 105
+        )
 
         val toolsArray = json.optJSONArray("practicalTools")
         val practicalTools = buildList<String> {
@@ -442,7 +491,7 @@ Responde únicamente con el JSON siguiendo el esquema.
         }.take(3)
 
         val rawToolCategory = json.optString("recommendedToolCategory", "NONE").uppercase()
-        val validToolCategory = if (rawToolCategory in setOf("NONE", "BOUNDARIES", "IMPULSE", "BOTH")) {
+        val validToolCategory = if (rawToolCategory in setOf("NONE", "BOUNDARIES", "IMPULSE", "BOTH", "MANIPULATION")) {
             rawToolCategory
         } else {
             "NONE"
@@ -461,6 +510,7 @@ Responde únicamente con el JSON siguiendo el esquema.
             detectedPatterns = mergedPatterns,
             defenseMechanisms = mergedDefenses,
             resistances = mergedResistances,
+            detectedManipulations = mergedManipulations,
             overanalysisCount = json.optInt("overanalysisCount", session.overanalysisCount.toInt()).coerceIn(0, 10),
             impulseType = validImpulse,
             regulationTechnique = pickNonBlank(json.optString("regulationTechnique"), session.regulationTechnique, 1000),

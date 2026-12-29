@@ -171,10 +171,10 @@ class TherapyViewModel(
             _isCreatingSession.value = false
             result.onSuccess { sessionId ->
                 _chatSendState.value = ChatSendState.Idle
-                _recommendedToolCategory.value = if (preset == SessionStartPreset.ELENA_LIMITS_IMPULSES) {
-                    ToolCategory.BOUNDARIES
-                } else {
-                    null
+                _recommendedToolCategory.value = when (preset) {
+                    SessionStartPreset.ELENA_LIMITS_IMPULSES -> ToolCategory.BOUNDARIES
+                    SessionStartPreset.MANIPULATION_RADAR -> ToolCategory.MANIPULATION
+                    else -> null
                 }
                 _activeSessionId.value = sessionId
             }.onFailure { err ->
@@ -267,11 +267,13 @@ class TherapyViewModel(
         )
         botWrite.getOrThrow()
 
-        ToolCategory.fromRaw(ai.recommendedToolCategory)?.let { category ->
-            _recommendedToolCategory.value = category
+        val parsedToolCategory = ToolCategory.fromRaw(ai.recommendedToolCategory)
+        when {
+            parsedToolCategory != null -> _recommendedToolCategory.value = parsedToolCategory
+            ai.detectedManipulations.isNotEmpty() -> _recommendedToolCategory.value = ToolCategory.MANIPULATION
         }
 
-        val updates = mapOf<String, Any>(
+        val updates = mutableMapOf<String, Any>(
             "title" to ai.sessionTitle.take(120),
             "status" to statusStr,
             "stage" to stageStr,
@@ -288,6 +290,10 @@ class TherapyViewModel(
             "finalIntensity" to ai.finalIntensity.toLong().coerceIn(0L, 100L),
             "concreteAction" to ai.concreteAction.take(1500)
         )
+        val packedManipulations = TherapySession.packSocraticManipulations(ai.detectedManipulations)
+        if (packedManipulations.isNotEmpty() || session.detectedPatterns.isNotEmpty()) {
+            updates["detectedPatterns"] = packedManipulations
+        }
         repository.updateSessionFields(session.id, updates).getOrThrow()
     }
 
@@ -340,7 +346,8 @@ class TherapyViewModel(
         val packedObservations = TherapySession.packFreudObservations(
             patterns = ai.detectedPatterns,
             defenses = ai.defenseMechanisms,
-            resistances = ai.resistances
+            resistances = ai.resistances,
+            manipulations = ai.detectedManipulations
         )
 
         val formattedRegulation = buildString {
@@ -357,10 +364,10 @@ class TherapyViewModel(
         }.take(1000)
 
         val suggestedCategory = ToolCategory.fromRaw(ai.recommendedToolCategory)
-            ?: if (speakingActor == TherapistActor.ELENA_TCC && ai.impulseType != "NONE") {
-                ToolCategory.IMPULSE
-            } else {
-                null
+            ?: when {
+                ai.detectedManipulations.isNotEmpty() -> ToolCategory.MANIPULATION
+                speakingActor == TherapistActor.ELENA_TCC && ai.impulseType != "NONE" -> ToolCategory.IMPULSE
+                else -> null
             }
         if (suggestedCategory != null) {
             _recommendedToolCategory.value = suggestedCategory

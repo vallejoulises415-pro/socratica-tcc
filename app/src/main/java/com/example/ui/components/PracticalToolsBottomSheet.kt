@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.ManipulationDetector
 import com.example.model.PracticalTool
 import com.example.model.PracticalToolsCatalog
 import com.example.model.ToolCategory
@@ -73,6 +75,22 @@ fun PracticalToolsBottomSheet(
         mutableStateOf(PracticalToolsCatalog.forCategory(selectedCategory).firstOrNull()?.id)
     }
 
+    val activeAccent = if (selectedCategory == ToolCategory.MANIPULATION) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        personaColors.elenaAccent
+    }
+    val activeContainer = if (selectedCategory == ToolCategory.MANIPULATION) {
+        MaterialTheme.colorScheme.tertiaryContainer
+    } else {
+        personaColors.elenaContainer
+    }
+    val activeOnContainer = if (selectedCategory == ToolCategory.MANIPULATION) {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    } else {
+        personaColors.onElenaContainer
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -87,34 +105,38 @@ fun PracticalToolsBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Herramientas prácticas TCC",
+                text = "Herramientas prácticas · TCC y Psicoanálisis",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "Guiones y protocolos breves para sostener límites con calma o frenar un impulso antes de actuar.",
+                text = "Guiones y protocolos breves para sostener límites con calma, frenar impulsos y detectar o desarmar manipulación.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ToolCategory.entries.forEach { category ->
                     FilterChip(
                         selected = selectedCategory == category,
                         onClick = { selectedCategory = category },
-                        label = { Text(category.labelEs) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tool_tab_${category.name.lowercase()}")
+                        label = { Text(category.shortLabelEs) },
+                        modifier = Modifier.testTag("tool_tab_${category.name.lowercase()}")
                     )
                 }
             }
 
             if (selectedCategory == ToolCategory.IMPULSE) {
                 CompactStopTimerCard()
+            }
+
+            if (selectedCategory == ToolCategory.MANIPULATION) {
+                ManipulationSignalsGuideCard(onUseInChat = onUseInChat)
             }
 
             val tools = remember(selectedCategory) {
@@ -124,14 +146,124 @@ fun PracticalToolsBottomSheet(
                 PracticalToolCard(
                     tool = tool,
                     expanded = expandedToolId == tool.id,
-                    accentColor = personaColors.elenaAccent,
-                    containerColor = personaColors.elenaContainer,
-                    onContainerColor = personaColors.onElenaContainer,
+                    accentColor = activeAccent,
+                    containerColor = activeContainer,
+                    onContainerColor = activeOnContainer,
                     onToggleExpand = {
                         expandedToolId = if (expandedToolId == tool.id) null else tool.id
                     },
                     onUseInChat = onUseInChat
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManipulationSignalsGuideCard(
+    onUseInChat: ((String) -> Unit)?
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val accent = MaterialTheme.colorScheme.tertiary
+    val container = MaterialTheme.colorScheme.tertiaryContainer
+    val onContainer = MaterialTheme.colorScheme.onTertiaryContainer
+
+    Surface(
+        color = container.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { expanded = !expanded }
+            .testTag("manipulation_guide_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Guía rápida: 10 señales de manipulación",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = onContainer
+                    )
+                    Text(
+                        text = "Cómo suena, clave psicoanalítica y contra-movimiento TCC.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = onContainer.copy(alpha = 0.85f)
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = if (expanded) "Contraer guía" else "Expandir guía",
+                    tint = accent
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ManipulationDetector.tacticsCatalog.forEach { tactic ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.2f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = tactic.name,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = accent
+                                )
+                                Text(
+                                    text = "Suena así: ${tactic.howItSounds}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Psicoanálisis: ${tactic.psychoanalyticKey}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "TCC: ${tactic.cbtCounterMove}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+
+                    if (onUseInChat != null) {
+                        Button(
+                            onClick = {
+                                onUseInChat(
+                                    "Quiero contarte una situación con citas literales para evaluar si hay manipulación y recibir herramientas de Psicoanálisis y TCC."
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = accent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .testTag("analyze_manipulation_in_chat_button")
+                        ) {
+                            Text("Analizar una situación en el chat")
+                        }
+                    }
+                }
             }
         }
     }

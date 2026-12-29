@@ -7,6 +7,7 @@ import com.example.data.LocalTherapyStore
 import com.example.firebase.AppCheckApplyResult
 import com.example.firebase.AppCheckManager
 import com.example.model.ChatMessage
+import com.example.model.ManipulationDetector
 import com.example.model.MessageSender
 import com.example.model.PracticalToolsCatalog
 import com.example.model.SessionMode
@@ -302,5 +303,113 @@ class SocraticaUpdateTest {
             "https://console.firebase.google.com/project/gen-lang-client-0856548220/appcheck/apps?selectedAppId=1:94113548801:android:6c75a376c1968ced994e00",
             status.consoleUrl
         )
+    }
+
+    @Test
+    fun `manipulation detector catalogs ten tactics and detects accent insensitive cues`() {
+        assertEquals(10, ManipulationDetector.tacticsCatalog.size)
+        ManipulationDetector.tacticsCatalog.forEach { tactic ->
+            assertTrue(tactic.id.isNotBlank())
+            assertTrue(tactic.name.isNotBlank())
+            assertTrue(tactic.howItSounds.isNotBlank())
+            assertTrue(tactic.psychoanalyticKey.isNotBlank())
+            assertTrue(tactic.cbtCounterMove.isNotBlank())
+        }
+
+        val hits = ManipulationDetector.analyzeSignals(
+            listOf(
+                "Me dijo que estoy exagerando y que eso nunca pasó.",
+                "Al final le da la vuelta y termino pidiendo perdón yo.",
+                "Después de todo lo que hice por ti, me aplica la ley del hielo.",
+                "Dice que era sólo una broma y alterna cariño y frialdad.",
+                "Me presiona con que si no decides ya se acaba."
+            )
+        )
+        val hitIds = hits.map { it.tacticId }.toSet()
+        assertTrue("gaslighting" in hitIds)
+        assertTrue("darvo" in hitIds)
+        assertTrue("guilt_fog" in hitIds)
+        assertTrue("silent_treatment" in hitIds)
+        assertTrue("minimization" in hitIds)
+        assertTrue("love_bombing" in hitIds)
+        assertTrue("false_urgency" in hitIds)
+
+        val neutralHits = ManipulationDetector.analyzeSignals("Hoy dormí bien, salí a caminar y estudié tranquilo.")
+        assertTrue(neutralHits.isEmpty())
+
+        val formattedHints = ManipulationDetector.formatHintsForPrompt(hits)
+        assertTrue(formattedHints.contains("Gaslighting"))
+        assertTrue(ManipulationDetector.formatHintsForPrompt(emptyList()).contains("Ninguna señal"))
+    }
+
+    @Test
+    fun `practical tools catalog includes five psychoanalysis and cbt anti manipulation tools`() {
+        assertEquals(ToolCategory.MANIPULATION, ToolCategory.fromRaw("MANIPULATION"))
+        assertEquals("Manipulación", ToolCategory.MANIPULATION.shortLabelEs)
+
+        val manipulationTools = PracticalToolsCatalog.forCategory(ToolCategory.MANIPULATION)
+        assertTrue(manipulationTools.size >= 5)
+        manipulationTools.forEach { tool ->
+            assertTrue(tool.title.isNotBlank())
+            assertTrue(tool.whenToUse.isNotBlank())
+            assertTrue(tool.steps.isNotEmpty())
+            assertTrue(tool.scriptExample.isNotBlank())
+            assertTrue(tool.chatPracticePrompt.isNotBlank())
+        }
+    }
+
+    @Test
+    fun `packFreudObservations packs manipulations separately within limits and exports cleanly`() {
+        val rawManipulations = (1..7).map { "Manipulación: Gaslighting $it: " + "z".repeat(130) } +
+            listOf("manipulacion: gaslighting 1: " + "z".repeat(130))
+        val rawDefenses = (1..7).map { "Defensa: Racionalización $it" }
+        val rawResistances = (1..7).map { "Resistencia: Evitación $it" }
+        val rawPatterns = (1..7).map { "Patrón: Repetición $it" }
+
+        val packed = TherapySession.packFreudObservations(
+            patterns = rawPatterns,
+            defenses = rawDefenses,
+            resistances = rawResistances,
+            manipulations = rawManipulations
+        )
+        assertTrue(packed.size <= 20)
+        assertTrue(packed.all { it.length <= 120 })
+
+        val freudRadarSession = TherapySession(
+            mode = SessionMode.FREUD_DIVAN.name,
+            title = "Radar de manipulación · Psicoanálisis y TCC",
+            activeActor = TherapistActor.FREUD.name,
+            detectedPatterns = packed
+        )
+        assertEquals(5, freudRadarSession.detectedManipulations.size)
+        assertEquals(5, freudRadarSession.defenseMechanisms.size)
+        assertEquals(5, freudRadarSession.detectedResistances.size)
+        assertEquals(5, freudRadarSession.unconsciousPatterns.size)
+        assertTrue(freudRadarSession.isManipulationFocusSession)
+        assertFalse(freudRadarSession.detectedManipulations.first().startsWith("Manipulación:", ignoreCase = true))
+
+        val exportedRadar = freudRadarSession.formatForExport()
+        assertTrue(exportedRadar.contains("RADAR DE MANIPULACIÓN"))
+        assertTrue(exportedRadar.contains("Tácticas de manipulación detectadas:"))
+
+        val socraticSession = TherapySession(
+            mode = SessionMode.SOCRATIC_CBT.name,
+            title = "Debate de límite",
+            activeActor = TherapistActor.SOCRATIC_CBT.name,
+            detectedPatterns = TherapySession.packSocraticManipulations(listOf("DARVO: te invierte la culpa"))
+        )
+        assertTrue(socraticSession.isManipulationFocusSession)
+        assertTrue(socraticSession.formatForExport().contains("Tácticas de manipulación detectadas:"))
+
+        val directElenaWithManipulation = TherapySession(
+            mode = SessionMode.FREUD_DIVAN.name,
+            title = "Límites e impulsos · Dra. Elena",
+            activeActor = TherapistActor.ELENA_TCC.name,
+            handoverTriggered = true,
+            overanalysisCount = 0L,
+            detectedPatterns = TherapySession.packSocraticManipulations(listOf("FOG: chantaje emocional"))
+        )
+        assertTrue(directElenaWithManipulation.isDirectElenaSession)
+        assertTrue(directElenaWithManipulation.isManipulationFocusSession)
     }
 }

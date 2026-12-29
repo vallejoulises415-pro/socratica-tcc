@@ -1,13 +1,15 @@
 package com.example.model
 
-enum class ToolCategory(val labelEs: String) {
-    BOUNDARIES("Límites asertivos"),
-    IMPULSE("Control de impulsos");
+enum class ToolCategory(val labelEs: String, val shortLabelEs: String) {
+    BOUNDARIES("Límites asertivos", "Límites"),
+    IMPULSE("Control de impulsos", "Impulsos"),
+    MANIPULATION("Ante manipulación", "Manipulación");
 
     companion object {
         fun fromRaw(raw: String?): ToolCategory? = when (raw?.trim()?.uppercase()) {
             "BOUNDARIES" -> BOUNDARIES
             "IMPULSE" -> IMPULSE
+            "MANIPULATION" -> MANIPULATION
             "BOTH" -> BOUNDARIES
             else -> null
         }
@@ -141,6 +143,78 @@ object PracticalToolsCatalog {
             ),
             scriptExample = "Primero regulo el cuerpo para recuperar el volante; luego elijo un micro-paso de 2 minutos.",
             chatPracticePrompt = "Quiero aplicar TIPP o Acción Opuesta de 2 minutos a un impulso explosivo o de evitación que estoy sintiendo."
+        ),
+
+        // MANIPULATION (PSYCHOANALYSIS + CBT)
+        PracticalTool(
+            id = "ancla_realidad_gaslighting",
+            category = ToolCategory.MANIPULATION,
+            title = "Ancla de Realidad vs. Gaslighting (TCC + Psicoanálisis)",
+            whenToUse = "Cuando niegan hechos que viviste, minimizan tu memoria o te hacen dudar de tu percepción.",
+            steps = listOf(
+                "Anota inmediatamente fecha, lugar, frase literal y testigo/captura (registro objetivo).",
+                "Clave psicoanalítica: observa si estás debilitando tu propio criterio para preservar un vínculo idealizado.",
+                "Nombra internamente la distorsión («intentan reescribir el hecho»).",
+                "No debatas sobre quién recuerda mejor; sostén tu percepción y corta el bucle."
+            ),
+            scriptExample = "Yo recuerdo claramente lo que ocurrió el martes. No necesito convencerte de mi memoria; prefiero mantenernos en el acuerdo concreto de hoy.",
+            chatPracticePrompt = "Creo que me están aplicando gaslighting. Ayúdame a construir un ancla de realidad con las frases exactas que escuché."
+        ),
+        PracticalTool(
+            id = "desarme_darvo_no_jade",
+            category = ToolCategory.MANIPULATION,
+            title = "Desarme de DARVO + Regla No-JADE (TCC)",
+            whenToUse = "Cuando al poner un límite la otra persona te ataca, se victimiza y terminas pidiendo perdón tú.",
+            steps = listOf(
+                "Identifica el giro: Negación → Ataque → Invertir víctima y ofensor (DARVO).",
+                "Aplica No-JADE: no te Justifiques, no Argumentes, no te Defiendas, no sobre-Expliques.",
+                "Vuelve al punto inicial en una frase neutra sin morder el anzuelo emocional.",
+                "Cierra la conversación si el desvío continúa."
+            ),
+            scriptExample = "Entiendo que te moleste que te lo mencione; aun así, no voy a desviar el tema. Mi límite sigue siendo el mismo y podemos hablarlo en calma más tarde.",
+            chatPracticePrompt = "Cada vez que señalo algo que me dolió, la situación se voltea y termino pidiendo perdón. Practiquemos No-JADE contra DARVO."
+        ),
+        PracticalTool(
+            id = "piedra_gris_banco_niebla",
+            category = ToolCategory.MANIPULATION,
+            title = "Piedra Gris + Banco de Niebla (TCC)",
+            whenToUse = "Ante provocaciones, sarcasmos, triangulación o críticas diseñadas para sacarte de quicio.",
+            steps = listOf(
+                "Piedra Gris: responde breve, aburrido, factual y sin carga emocional ni detalles personales.",
+                "Banco de Niebla: concede solo lo posible o neutro sin entregar tu postura ni tu calma.",
+                "Evita defender tu reputación frente a comparaciones con terceros.",
+                "Redirige la conversación hacia lo operativo o despídete con cortesía."
+            ),
+            scriptExample = "Puede ser que lo veas así. Hoy no voy a entrar en comparaciones; lo que necesito resolver es la fecha de entrega.",
+            chatPracticePrompt = "Quiero practicar Piedra Gris y Banco de Niebla para no caer en provocaciones ni triangulaciones."
+        ),
+        PracticalTool(
+            id = "desidentificacion_proyectiva",
+            category = ToolCategory.MANIPULATION,
+            title = "Desidentificación Proyectiva: Devolver la Culpa (Psicoanálisis)",
+            whenToUse = "Cuando sientes una culpa o vergüenza súbita que no corresponde a tus actos reales.",
+            steps = listOf(
+                "Haz una pausa corporal y pregúntate: «¿esta culpa es mía o me la depositaron desde fuera?».",
+                "Distingue culpa reparadora (por un daño real tuyo) de culpa neurótica/inducida (por poner un límite).",
+                "Reconoce el eco antiguo (superyó severo o miedo infantil a decepcionar).",
+                "Suelta la obligación de rescatar al otro de su propia incomodidad."
+            ),
+            scriptExample = "Que la otra persona se enoje con mi límite no significa que le esté haciendo daño. Su reacción es suya; mi cuidado propio es mío.",
+            chatPracticePrompt = "Siento mucha culpa cuando digo «no» o me reclaman. Ayúdame a identificar si es identificación proyectiva o culpa inducida."
+        ),
+        PracticalTool(
+            id = "ruptura_refuerzo_intermitente",
+            category = ToolCategory.MANIPULATION,
+            title = "Romper el Ciclo FOG y Refuerzo Intermitente (Psicoanálisis + TCC)",
+            whenToUse = "En vínculos de «frío y caliente», ley del hielo, falsa urgencia o promesas que nunca se sostienen.",
+            steps = listOf(
+                "Nombra el gancho: Miedo, Obligación o Culpa (FOG) + recompensa intermitente que engancha.",
+                "Clave psicoanalítica: observa si intentas «arreglar» hoy un vínculo ambiguo que se repite de tu historia.",
+                "Lleva un registro de 14 días de conductas observables (no de disculpas verbales ni picos afectivos).",
+                "Aplica regla de pausa de 24 h ante presiones o «todo o nada», y contrasta con tu red externa."
+            ),
+            scriptExample = "No voy a decidir desde el miedo ni desde una urgencia impuesta. Me tomo 24 horas y evalúo los hechos de las últimas semanas.",
+            chatPracticePrompt = "Estoy atrapado en un ciclo de frío y caliente, presión o ley del hielo. Ayúdame a analizarlo con Psicoanálisis y TCC."
         )
     )
 

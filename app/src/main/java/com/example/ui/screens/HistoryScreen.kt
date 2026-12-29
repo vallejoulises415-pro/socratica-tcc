@@ -63,6 +63,7 @@ private enum class SessionFilter(val label: String) {
     ALL("Todas"),
     CBT("Socrática TCC"),
     FREUD("Diván Freud"),
+    MANIPULATION("Manipulación"),
     IN_PROGRESS("En curso"),
     COMPLETED("Selladas")
 }
@@ -83,6 +84,7 @@ fun HistoryScreen(
                 SessionFilter.ALL -> true
                 SessionFilter.CBT -> sess.parsedMode == SessionMode.SOCRATIC_CBT || sess.isDirectElenaSession
                 SessionFilter.FREUD -> sess.parsedMode == SessionMode.FREUD_DIVAN && !sess.isDirectElenaSession
+                SessionFilter.MANIPULATION -> sess.isManipulationFocusSession || sess.detectedManipulations.isNotEmpty()
                 SessionFilter.IN_PROGRESS -> sess.parsedStatus == SessionStatus.IN_PROGRESS
                 SessionFilter.COMPLETED -> sess.parsedStatus == SessionStatus.COMPLETED
             }
@@ -251,7 +253,11 @@ private fun SessionHistoryCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${if (session.isDirectElenaSession) "Dra. Elena · TCC" else session.parsedMode.shortLabelEs} · $formattedDate",
+                        text = when {
+                            session.isDirectElenaSession -> "Dra. Elena · TCC"
+                            session.isManipulationFocusSession -> "Radar de manipulación"
+                            else -> session.parsedMode.shortLabelEs
+                        } + " · $formattedDate",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -311,6 +317,20 @@ private fun SessionHistoryCard(
                             text = "${session.defenseMechanisms.size} defensa(s)",
                             style = MaterialTheme.typography.labelSmall,
                             color = personaColors.freudAccent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                if (session.detectedManipulations.isNotEmpty()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "${session.detectedManipulations.size} táctica(s)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }

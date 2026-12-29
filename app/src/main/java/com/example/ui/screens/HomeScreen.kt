@@ -207,6 +207,25 @@ fun HomeScreen(
                 )
             }
 
+            // Mode 4: Manipulation Radar (Psychoanalysis + CBT)
+            item {
+                SessionModeLaunchCard(
+                    actor = TherapistActor.FREUD,
+                    secondaryActor = TherapistActor.ELENA_TCC,
+                    badge = "RADAR DE MANIPULACIÓN · PSICOANÁLISIS + TCC",
+                    title = stringResource(R.string.mode_manipulation_title),
+                    description = stringResource(R.string.mode_manipulation_subtitle),
+                    chips = listOf("Gaslighting", "DARVO", "Culpa/FOG", "Defensa TCC"),
+                    gradientStart = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f),
+                    gradientEnd = MaterialTheme.colorScheme.surface,
+                    accentColor = MaterialTheme.colorScheme.tertiary,
+                    buttonLabel = "Analizar posible manipulación",
+                    isLoading = isCreating,
+                    testTag = "start_manipulation_button",
+                    onClick = { onStartPreset(SessionStartPreset.MANIPULATION_RADAR) }
+                )
+            }
+
             // Resume active session if present
             if (activeSessions.isNotEmpty()) {
                 item {
@@ -362,11 +381,11 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "¿Cuesta poner un límite o frenar un impulso?",
+                                text = "¿Cuesta poner un límite, frenar un impulso o detectar manipulación?",
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "Abre la caja de herramientas TCC y el temporizador STOP de 90 s en Acciones.",
+                                text = "Abre la caja de herramientas TCC y Psicoanálisis (y el temporizador STOP de 90 s) en Acciones.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

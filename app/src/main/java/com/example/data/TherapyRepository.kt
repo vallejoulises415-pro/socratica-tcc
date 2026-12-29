@@ -197,22 +197,26 @@ class TherapyRepository private constructor(
             val mode = when (preset) {
                 SessionStartPreset.SOCRATIC_CBT -> SessionMode.SOCRATIC_CBT
                 SessionStartPreset.FREUD_DIVAN,
-                SessionStartPreset.ELENA_LIMITS_IMPULSES -> SessionMode.FREUD_DIVAN
+                SessionStartPreset.ELENA_LIMITS_IMPULSES,
+                SessionStartPreset.MANIPULATION_RADAR -> SessionMode.FREUD_DIVAN
             }
             val initialStage = when (preset) {
                 SessionStartPreset.SOCRATIC_CBT -> SessionStage.INTAKE_EVENT
-                SessionStartPreset.FREUD_DIVAN -> SessionStage.FREUD_EXPLORE
+                SessionStartPreset.FREUD_DIVAN,
+                SessionStartPreset.MANIPULATION_RADAR -> SessionStage.FREUD_EXPLORE
                 SessionStartPreset.ELENA_LIMITS_IMPULSES -> SessionStage.TCC_IMPULSE_ASSESS
             }
             val initialActor = when (preset) {
                 SessionStartPreset.SOCRATIC_CBT -> TherapistActor.SOCRATIC_CBT
-                SessionStartPreset.FREUD_DIVAN -> TherapistActor.FREUD
+                SessionStartPreset.FREUD_DIVAN,
+                SessionStartPreset.MANIPULATION_RADAR -> TherapistActor.FREUD
                 SessionStartPreset.ELENA_LIMITS_IMPULSES -> TherapistActor.ELENA_TCC
             }
             val initialTitle = when (preset) {
                 SessionStartPreset.SOCRATIC_CBT -> "Sesión socrática TCC"
                 SessionStartPreset.FREUD_DIVAN -> "Sesión en el diván"
                 SessionStartPreset.ELENA_LIMITS_IMPULSES -> "Límites e impulsos · Dra. Elena"
+                SessionStartPreset.MANIPULATION_RADAR -> "Radar de manipulación · Psicoanálisis y TCC"
             }
             val handoverTriggered = preset == SessionStartPreset.ELENA_LIMITS_IMPULSES
 
@@ -223,6 +227,8 @@ class TherapyRepository private constructor(
                     "Tome asiento, por favor. Aquí examinaremos aquello que se filtra entre líneas: algún sueño reciente, un lapsus, una frase que insiste en repetirse o un patrón que vuelve una y otra vez.\n\nEn cada turno expondré con franqueza los mecanismos de defensa del yo que observe en su relato y le haré saber las resistencias que aparezcan para frenar el cambio. Comprender sin actuar es solo otra forma de defensa. ¿Qué sueño, desliz o patrón trae hoy a consulta?"
                 SessionStartPreset.ELENA_LIMITS_IMPULSES ->
                     "Hola, soy la Dra. Elena. Este espacio es práctico y directo para cuando cuesta poner un límite sin culpa o frenar un impulso a tiempo.\n\nEn el ícono de herramientas prácticas de arriba tienes guiones copiables (DEAR MAN, Disco rayado, Compra de tiempo) y protocolos de autocontrol (STOP 90s, Surfear el impulso, Plan Si–Entonces, TIPP).\n\nCuéntame: ¿hoy te está costando establecer un límite con alguien o resistir algún impulso concreto?"
+                SessionStartPreset.MANIPULATION_RADAR ->
+                    "Bienvenido al Radar de Manipulación. Cuanto más escribas y más frases exactas compartas, con mayor precisión podré detectar tácticas ocultas de manipulación y darte herramientas de Psicoanálisis y TCC para protegerte.\n\nCuéntame un episodio reciente con calma: ¿qué te dijeron literalmente, cómo reaccionó esa persona cuando pusiste un límite o expresaste incomodidad, y qué emoción o duda te quedó después?"
             }
 
             val store = localStore

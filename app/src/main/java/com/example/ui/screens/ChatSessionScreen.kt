@@ -148,9 +148,15 @@ fun ChatSessionScreen(
             session.parsedStage == SessionStage.DEBATE_CONCLUSION
         )
 
-    val quickChips = remember(session.parsedMode, session.parsedStage, actor, messages.size) {
+    val quickChips = remember(session.parsedMode, session.parsedStage, actor, messages.size, session.isManipulationFocusSession) {
         when {
             isCompleted -> emptyList()
+            session.isManipulationFocusSession && messages.size <= 2 -> listOf(
+                "Me dice que estoy exagerando y que eso nunca pasó",
+                "Cuando pongo un límite se enoja y termino pidiendo perdón yo",
+                "Me aplica la ley del hielo cuando no hago lo que quiere",
+                "Alterna cariño extremo y frialdad sin explicación"
+            )
             session.parsedMode == SessionMode.SOCRATIC_CBT -> when (session.parsedStage) {
                 SessionStage.INTAKE_EVENT -> listOf(
                     "Mi jefe no respondió mi mensaje importante",
@@ -247,19 +253,24 @@ fun ChatSessionScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (actor == TherapistActor.ELENA_TCC || actor == TherapistActor.SOCRATIC_CBT) {
-                        IconButton(
-                            onClick = {
-                                openToolsSheet(recommendedToolCategory ?: ToolCategory.BOUNDARIES)
-                            },
-                            modifier = Modifier.testTag("open_tools_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.SelfImprovement,
-                                contentDescription = stringResource(R.string.open_tools_cd),
-                                tint = accentColor
-                            )
-                        }
+                    IconButton(
+                        onClick = {
+                            val defaultCat = recommendedToolCategory ?: if (
+                                session.isManipulationFocusSession || session.detectedManipulations.isNotEmpty()
+                            ) {
+                                ToolCategory.MANIPULATION
+                            } else {
+                                ToolCategory.BOUNDARIES
+                            }
+                            openToolsSheet(defaultCat)
+                        },
+                        modifier = Modifier.testTag("open_tools_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.SelfImprovement,
+                            contentDescription = stringResource(R.string.open_tools_cd),
+                            tint = accentColor
+                        )
                     }
                     IconButton(
                         onClick = { showRecordSheet = true },
@@ -281,10 +292,12 @@ fun ChatSessionScreen(
                     trackColor = accentColor.copy(alpha = 0.14f)
                 )
 
-                if (session.parsedMode == SessionMode.FREUD_DIVAN &&
+                val showFreudPills = session.parsedMode == SessionMode.FREUD_DIVAN &&
                     actor == TherapistActor.FREUD &&
                     (session.defenseMechanisms.isNotEmpty() || session.detectedResistances.isNotEmpty())
-                ) {
+                val showManipulationPills = session.detectedManipulations.isNotEmpty()
+
+                if (showFreudPills || showManipulationPills) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -294,33 +307,50 @@ fun ChatSessionScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        session.defenseMechanisms.take(3).forEach { defense ->
-                            val shortLabel = defense.substringBefore(":").trim().take(28)
+                        session.detectedManipulations.take(3).forEach { tactic ->
+                            val shortLabel = tactic.substringBefore(":").trim().take(28)
                             Surface(
-                                color = personaColors.freudAccent.copy(alpha = 0.14f),
-                                shape = RoundedCornerShape(999.dp)
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f))
                             ) {
                                 Text(
-                                    text = "Defensa: $shortLabel",
+                                    text = "Manipulación: $shortLabel",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = personaColors.freudAccent,
+                                    color = MaterialTheme.colorScheme.tertiary,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
                         }
-                        session.detectedResistances.take(2).forEach { resistance ->
-                            val shortLabel = resistance.substringBefore(":").trim().take(28)
-                            Surface(
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                shape = RoundedCornerShape(999.dp),
-                                border = BorderStroke(1.dp, personaColors.freudAccent.copy(alpha = 0.35f))
-                            ) {
-                                Text(
-                                    text = "Resistencia: $shortLabel",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = personaColors.onFreudContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                        if (showFreudPills) {
+                            session.defenseMechanisms.take(3).forEach { defense ->
+                                val shortLabel = defense.substringBefore(":").trim().take(28)
+                                Surface(
+                                    color = personaColors.freudAccent.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = "Defensa: $shortLabel",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = personaColors.freudAccent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            session.detectedResistances.take(2).forEach { resistance ->
+                                val shortLabel = resistance.substringBefore(":").trim().take(28)
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, personaColors.freudAccent.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = "Resistencia: $shortLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = personaColors.onFreudContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -498,8 +528,14 @@ fun ChatSessionScreen(
             }
         }
 
-        // Quick practical tools bar for Dra. Elena or AI-recommended CBT tools
-        if (!isCompleted && (actor == TherapistActor.ELENA_TCC || recommendedToolCategory != null)) {
+        // Quick practical tools bar for Dra. Elena, manipulation radar, or AI-recommended tools
+        if (!isCompleted && (
+                actor == TherapistActor.ELENA_TCC ||
+                    recommendedToolCategory != null ||
+                    session.isManipulationFocusSession ||
+                    session.detectedManipulations.isNotEmpty()
+                )
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -510,14 +546,14 @@ fun ChatSessionScreen(
                     onClick = { openToolsSheet(ToolCategory.BOUNDARIES) },
                     shape = RoundedCornerShape(999.dp),
                     border = BorderStroke(1.dp, personaColors.elenaAccent.copy(alpha = 0.4f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(38.dp)
                         .testTag("chat_tools_boundaries_button")
                 ) {
                     Text(
-                        text = "Herramientas: Límites",
+                        text = "Límites",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = personaColors.elenaAccent,
                         maxLines = 1,
@@ -528,16 +564,34 @@ fun ChatSessionScreen(
                     onClick = { openToolsSheet(ToolCategory.IMPULSE) },
                     shape = RoundedCornerShape(999.dp),
                     border = BorderStroke(1.dp, personaColors.elenaAccent.copy(alpha = 0.4f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(38.dp)
                         .testTag("chat_tools_impulse_button")
                 ) {
                     Text(
-                        text = "Herramientas: Impulsos",
+                        text = "Impulsos",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = personaColors.elenaAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = { openToolsSheet(ToolCategory.MANIPULATION) },
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .testTag("chat_tools_manipulation_button")
+                ) {
+                    Text(
+                        text = "Manipulación",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.tertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -593,11 +647,17 @@ fun ChatSessionScreen(
                         onValueChange = { inputText = it },
                         placeholder = {
                             Text(
-                                text = stringResource(R.string.chat_placeholder),
+                                text = stringResource(
+                                    if (session.isManipulationFocusSession) {
+                                        R.string.chat_placeholder_manipulation
+                                    } else {
+                                        R.string.chat_placeholder
+                                    }
+                                ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         },
-                        maxLines = 4,
+                        maxLines = 6,
                         shape = RoundedCornerShape(18.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = accentColor,

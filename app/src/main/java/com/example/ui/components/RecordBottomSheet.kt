@@ -123,6 +123,15 @@ fun RecordBottomSheet(
                         }
                     }
                 )
+                if (session.detectedManipulations.isNotEmpty() || session.isManipulationFocusSession) {
+                    RecordFieldCard(
+                        label = "Tácticas de manipulación detectadas",
+                        value = session.detectedManipulations.joinToString("\n") { "• $it" },
+                        highlighted = session.detectedManipulations.isNotEmpty(),
+                        highlightColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        highlightAccent = MaterialTheme.colorScheme.tertiary
+                    )
+                }
                 RecordFieldCard(
                     label = "Sello conductual · Acción concreta",
                     value = session.concreteAction,
@@ -158,6 +167,15 @@ fun RecordBottomSheet(
                     RecordFieldCard(
                         "Sueños / Lapsus / Patrones detectados",
                         session.unconsciousPatterns.joinToString(" · ")
+                    )
+                }
+                if (session.detectedManipulations.isNotEmpty() || session.isManipulationFocusSession) {
+                    RecordFieldCard(
+                        label = "Tácticas de manipulación detectadas",
+                        value = session.detectedManipulations.joinToString("\n") { "• $it" },
+                        highlighted = session.detectedManipulations.isNotEmpty(),
+                        highlightColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        highlightAccent = MaterialTheme.colorScheme.tertiary
                     )
                 }
                 RecordFieldCard("Perfil de impulso", session.parsedImpulseType.labelEs)

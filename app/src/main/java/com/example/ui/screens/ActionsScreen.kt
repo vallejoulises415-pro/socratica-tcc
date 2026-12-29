@@ -137,13 +137,13 @@ fun ActionsScreen(
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
-                                text = "Caja de herramientas TCC",
+                                text = "Caja de herramientas · TCC y Psicoanálisis",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Text(
-                            text = "Guiones copiables y protocolos paso a paso para poner límites sin culpa o frenar un impulso.",
+                            text = "Guiones copiables, protocolos paso a paso y guía para detectar y afrontar manipulación.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -178,6 +178,25 @@ fun ActionsScreen(
                             ) {
                                 Text("Control de impulsos", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                toolsInitialCategory = ToolCategory.MANIPULATION
+                                showToolsSheet = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .testTag("actions_tools_manipulation_button")
+                        ) {
+                            Text(
+                                text = "Ante manipulación (Psicoanálisis + TCC)",
+                                color = MaterialTheme.colorScheme.tertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
