@@ -81,8 +81,8 @@ fun HistoryScreen(
         sessions.filter { sess ->
             when (selectedFilter) {
                 SessionFilter.ALL -> true
-                SessionFilter.CBT -> sess.parsedMode == SessionMode.SOCRATIC_CBT
-                SessionFilter.FREUD -> sess.parsedMode == SessionMode.FREUD_DIVAN
+                SessionFilter.CBT -> sess.parsedMode == SessionMode.SOCRATIC_CBT || sess.isDirectElenaSession
+                SessionFilter.FREUD -> sess.parsedMode == SessionMode.FREUD_DIVAN && !sess.isDirectElenaSession
                 SessionFilter.IN_PROGRESS -> sess.parsedStatus == SessionStatus.IN_PROGRESS
                 SessionFilter.COMPLETED -> sess.parsedStatus == SessionStatus.COMPLETED
             }
@@ -251,7 +251,7 @@ private fun SessionHistoryCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${session.parsedMode.shortLabelEs} · $formattedDate",
+                        text = "${if (session.isDirectElenaSession) "Dra. Elena · TCC" else session.parsedMode.shortLabelEs} · $formattedDate",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -302,7 +302,21 @@ private fun SessionHistoryCard(
                     }
                 }
 
-                if (session.handoverTriggered) {
+                if (session.defenseMechanisms.isNotEmpty() && !session.isDirectElenaSession) {
+                    Surface(
+                        color = personaColors.freudContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "${session.defenseMechanisms.size} defensa(s)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = personaColors.freudAccent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                if (session.handoverTriggered && !session.isDirectElenaSession) {
                     Surface(
                         color = personaColors.elenaContainer,
                         shape = RoundedCornerShape(999.dp)

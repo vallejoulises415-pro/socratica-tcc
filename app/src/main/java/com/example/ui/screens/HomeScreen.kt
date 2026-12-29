@@ -47,7 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.model.SessionMode
+import com.example.model.SessionStartPreset
 import com.example.model.SessionStatus
 import com.example.model.TherapistActor
 import com.example.model.TherapySession
@@ -60,7 +60,7 @@ fun HomeScreen(
     sessions: List<TherapySession>,
     isCreating: Boolean,
     errorMessage: String?,
-    onStartMode: (SessionMode) -> Unit,
+    onStartPreset: (SessionStartPreset) -> Unit,
     onResumeSession: (String) -> Unit,
     onToggleActionDone: (String, Boolean) -> Unit,
     onOpenActionsTab: () -> Unit,
@@ -141,17 +141,17 @@ fun HomeScreen(
             item {
                 SessionModeLaunchCard(
                     actor = TherapistActor.SOCRATIC_CBT,
-                    badge = "TCC · 4 DEBATES + SELLO",
+                    badge = "TCC · 4 DEBATES PROFUNDOS",
                     title = stringResource(R.string.mode_cbt_title),
                     description = stringResource(R.string.mode_cbt_subtitle),
-                    chips = listOf("Evidencia", "Utilidad", "Peor caso", "Acción"),
+                    chips = listOf("Evidencia", "Costo oculto", "Peor caso", "Acción"),
                     gradientStart = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
                     gradientEnd = MaterialTheme.colorScheme.surface,
                     accentColor = MaterialTheme.colorScheme.primary,
                     buttonLabel = "Nueva reestructuración",
                     isLoading = isCreating,
                     testTag = "start_socratic_button",
-                    onClick = { onStartMode(SessionMode.SOCRATIC_CBT) }
+                    onClick = { onStartPreset(SessionStartPreset.SOCRATIC_CBT) }
                 )
             }
 
@@ -163,14 +163,32 @@ fun HomeScreen(
                     badge = "PSICOANÁLISIS ACTIVO → RELEVO TCC",
                     title = stringResource(R.string.mode_freud_title),
                     description = stringResource(R.string.mode_freud_subtitle),
-                    chips = listOf("Sueños", "Lapsus", "Patrones", "Autocontrol"),
+                    chips = listOf("Defensas", "Resistencias", "Lapsus", "Relevo TCC"),
                     gradientStart = personaColors.freudContainer.copy(alpha = 0.88f),
                     gradientEnd = MaterialTheme.colorScheme.surface,
                     accentColor = personaColors.freudAccent,
                     buttonLabel = "Entrar al diván",
                     isLoading = isCreating,
                     testTag = "start_freud_button",
-                    onClick = { onStartMode(SessionMode.FREUD_DIVAN) }
+                    onClick = { onStartPreset(SessionStartPreset.FREUD_DIVAN) }
+                )
+            }
+
+            // Mode 3: Direct Dra. Elena (Boundaries & Impulse Tools)
+            item {
+                SessionModeLaunchCard(
+                    actor = TherapistActor.ELENA_TCC,
+                    badge = "TCC PRÁCTICA · LÍMITES E IMPULSOS",
+                    title = stringResource(R.string.mode_elena_title),
+                    description = stringResource(R.string.mode_elena_subtitle),
+                    chips = listOf("Límites", "DEAR MAN", "STOP 90s", "Impulsos"),
+                    gradientStart = personaColors.elenaContainer.copy(alpha = 0.88f),
+                    gradientEnd = MaterialTheme.colorScheme.surface,
+                    accentColor = personaColors.elenaAccent,
+                    buttonLabel = "Trabajar límites o impulsos",
+                    isLoading = isCreating,
+                    testTag = "start_elena_button",
+                    onClick = { onStartPreset(SessionStartPreset.ELENA_LIMITS_IMPULSES) }
                 )
             }
 
@@ -329,11 +347,11 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "¿Impulso urgente o bloqueo ahora?",
+                                text = "¿Cuesta poner un límite o frenar un impulso?",
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "Abre el temporizador STOP de 90 segundos en Acciones.",
+                                text = "Abre la caja de herramientas TCC y el temporizador STOP de 90 s en Acciones.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

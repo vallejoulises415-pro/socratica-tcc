@@ -45,6 +45,12 @@ jobs:
             done
           fi
 
+      - name: Restaurar o guardar debug.keystore en caché
+        uses: actions/cache@v6
+        with:
+          path: debug.keystore
+          key: socratica-debug-keystore-v1
+
       - name: Generar debug.keystore si no existe
         run: |
           if [ ! -f debug.keystore ]; then
@@ -64,12 +70,12 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Compilar APK de depuración
+      - name: Ejecutar pruebas y compilar APK de depuración
         run: |
           if [ -x ./gradlew ]; then
-            ./gradlew :app:assembleDebug --stacktrace
+            ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
           else
-            gradle :app:assembleDebug --stacktrace
+            gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
           fi
 
       - name: Subir artefacto APK

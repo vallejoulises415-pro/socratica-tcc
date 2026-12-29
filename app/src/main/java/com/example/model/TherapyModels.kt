@@ -3,8 +3,15 @@ package com.example.model
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
+
+enum class SessionStartPreset {
+    SOCRATIC_CBT,
+    FREUD_DIVAN,
+    ELENA_LIMITS_IMPULSES
+}
 
 enum class SessionMode(val labelEs: String, val shortLabelEs: String) {
     SOCRATIC_CBT("Reestructuración Socrática (TCC)", "Socrática TCC"),
@@ -36,8 +43,8 @@ enum class SessionStage(val labelEs: String, val shortStep: Int) {
     DEBATE_CONCLUSION("Debate 4/4 · Conclusión y ánimo", 7),
     ACTION_SEAL("Sello conductual · Acción concreta", 8),
     FREUD_EXPLORE("Exploración inconsciente orientada al acto", 1),
-    TCC_IMPULSE_ASSESS("Evaluación de impulso", 2),
-    TCC_REGULATION("Técnica de autocontrol y acción", 3),
+    TCC_IMPULSE_ASSESS("Evaluación de límites e impulso", 2),
+    TCC_REGULATION("Herramientas prácticas y acción", 3),
     COMPLETED("Sesión sellada", 8);
 
     companion object {
@@ -60,8 +67,8 @@ enum class SessionStage(val labelEs: String, val shortStep: Int) {
 
 enum class TherapistActor(val displayName: String, val roleSubtitle: String) {
     SOCRATIC_CBT("Terapeuta Socrático", "TCC · Preguntas guiadas"),
-    FREUD("Sigmund Freud", "Sueños, lapsus y patrones"),
-    ELENA_TCC("Dra. Elena · TCC", "Autocontrol e impulsos");
+    FREUD("Sigmund Freud", "Defensas, resistencias y patrones"),
+    ELENA_TCC("Dra. Elena · TCC", "Límites, autocontrol e impulsos");
 
     companion object {
         fun fromRaw(raw: String?): TherapistActor =
@@ -127,6 +134,44 @@ data class TherapySession(
     val parsedActor: TherapistActor get() = TherapistActor.fromRaw(activeActor)
     val parsedImpulseType: ImpulseType get() = ImpulseType.fromRaw(impulseType)
 
+    @get:Exclude
+    val defenseMechanisms: List<String>
+        get() = detectedPatterns
+            .filter { it.startsWith(DEFENSE_PREFIX, ignoreCase = true) }
+            .map { it.substring(DEFENSE_PREFIX.length).trim() }
+            .filter { it.isNotEmpty() }
+
+    @get:Exclude
+    val detectedResistances: List<String>
+        get() = detectedPatterns
+            .filter { it.startsWith(RESISTANCE_PREFIX, ignoreCase = true) }
+            .map { it.substring(RESISTANCE_PREFIX.length).trim() }
+            .filter { it.isNotEmpty() }
+
+    @get:Exclude
+    val unconsciousPatterns: List<String>
+        get() = detectedPatterns
+            .filter {
+                !it.startsWith(DEFENSE_PREFIX, ignoreCase = true) &&
+                    !it.startsWith(RESISTANCE_PREFIX, ignoreCase = true)
+            }
+            .map { item ->
+                if (item.startsWith(PATTERN_PREFIX, ignoreCase = true)) {
+                    item.substring(PATTERN_PREFIX.length).trim()
+                } else {
+                    item.trim()
+                }
+            }
+            .filter { it.isNotEmpty() }
+
+    @get:Exclude
+    val isDirectElenaSession: Boolean
+        get() = parsedMode == SessionMode.FREUD_DIVAN &&
+            handoverTriggered &&
+            parsedActor == TherapistActor.ELENA_TCC &&
+            detectedPatterns.isEmpty() &&
+            overanalysisCount == 0L
+
     val progressFraction: Float
         get() = when {
             parsedStatus == SessionStatus.COMPLETED -> 1f
@@ -162,15 +207,96 @@ data class TherapySession(
         }
     } else {
         buildString {
-            appendLine("=== BITÁCORA DIVÁN DE FREUD → REGULACIÓN TCC ===")
+            appendLine(
+                if (isDirectElenaSession) {
+                    "=== BITÁCORA TCC · LÍMITES Y CONTROL DE IMPULSOS ==="
+                } else {
+                    "=== BITÁCORA DIVÁN DE FREUD → REGULACIÓN TCC ==="
+                }
+            )
             appendLine("Título: $title")
             appendLine("Terapeuta activo: ${parsedActor.displayName}")
-            appendLine("Relevo por sobreanálisis: ${if (handoverTriggered) "Activado hacia Dra. Elena (TCC)" else "No requerido"}")
-            appendLine("Patrones / sueños / lapsus: ${if (detectedPatterns.isEmpty()) "—" else detectedPatterns.joinToString(" · ")}")
+            if (!isDirectElenaSession) {
+                appendLine("Relevo por sobreanálisis: ${if (handoverTriggered) "Activado hacia Dra. Elena (TCC)" else "No requerido"}")
+                appendLine("Mecanismos de defensa del yo: ${if (defenseMechanisms.isEmpty()) "—" else defenseMechanisms.joinToString(" · ")}")
+                appendLine("Resistencias señaladas: ${if (detectedResistances.isEmpty()) "—" else detectedResistances.joinToString(" · ")}")
+                appendLine("Sueños / Lapsus / Patrones: ${if (unconsciousPatterns.isEmpty()) "—" else unconsciousPatterns.joinToString(" · ")}")
+            }
             appendLine("Perfil de impulso: ${parsedImpulseType.labelEs}")
-            appendLine("Técnica de autocontrol: ${regulationTechnique.ifBlank { "—" }}")
+            appendLine("Técnica y herramientas prácticas TCC: ${regulationTechnique.ifBlank { "—" }}")
             appendLine("Acción concreta comprometida: ${concreteAction.ifBlank { "—" }}")
             appendLine("Acción cumplida: ${if (actionDone) "Sí" else "Pendiente"}")
+        }
+    }
+
+    companion object {
+        const val DEFENSE_PREFIX = "Defensa: "
+        const val RESISTANCE_PREFIX = "Resistencia: "
+        const val PATTERN_PREFIX = "Patrón: "
+
+        private const val MAX_ENTRY_LENGTH = 120
+        private const val MAX_PACKED_ITEMS = 20
+
+        private fun stripCategoryPrefixes(raw: String): String {
+            var clean = raw.trim()
+            val prefixes = listOf(DEFENSE_PREFIX, RESISTANCE_PREFIX, PATTERN_PREFIX, "Defensa:", "Resistencia:", "Patrón:", "Patron:")
+            var stripped = true
+            while (stripped) {
+                stripped = false
+                for (prefix in prefixes) {
+                    if (clean.startsWith(prefix, ignoreCase = true)) {
+                        clean = clean.substring(prefix.length).trim()
+                        stripped = true
+                        break
+                    }
+                }
+            }
+            return clean
+        }
+
+        private fun formatCategoryItems(items: List<String>, prefix: String): List<String> {
+            val seen = mutableSetOf<String>()
+            val result = mutableListOf<String>()
+            for (raw in items) {
+                val stripped = stripCategoryPrefixes(raw)
+                if (stripped.isEmpty()) continue
+                val key = stripped.lowercase()
+                if (seen.add(key)) {
+                    val maxBodyLen = (MAX_ENTRY_LENGTH - prefix.length).coerceAtLeast(1)
+                    result.add("$prefix${stripped.take(maxBodyLen)}".take(MAX_ENTRY_LENGTH))
+                }
+            }
+            return result
+        }
+
+        fun packFreudObservations(
+            patterns: List<String>,
+            defenses: List<String>,
+            resistances: List<String>
+        ): List<String> {
+            val cleanDefenses = formatCategoryItems(defenses, DEFENSE_PREFIX)
+            val cleanResistances = formatCategoryItems(resistances, RESISTANCE_PREFIX)
+            val cleanPatterns = formatCategoryItems(patterns, PATTERN_PREFIX)
+
+            val selectedDefenses = cleanDefenses.take(7)
+            val selectedResistances = cleanResistances.take(7)
+            val selectedPatterns = cleanPatterns.take(6)
+
+            val packed = mutableListOf<String>()
+            packed.addAll(selectedDefenses)
+            packed.addAll(selectedResistances)
+            packed.addAll(selectedPatterns)
+
+            if (packed.size < MAX_PACKED_ITEMS) {
+                val leftovers = cleanDefenses.drop(selectedDefenses.size) +
+                    cleanResistances.drop(selectedResistances.size) +
+                    cleanPatterns.drop(selectedPatterns.size)
+                for (item in leftovers) {
+                    if (packed.size >= MAX_PACKED_ITEMS) break
+                    packed.add(item)
+                }
+            }
+            return packed.take(MAX_PACKED_ITEMS)
         }
     }
 }
@@ -206,7 +332,9 @@ data class SocraticAiResult(
     val userConclusion: String,
     val finalEmotion: String,
     val finalIntensity: Int,
-    val concreteAction: String
+    val concreteAction: String,
+    val recommendedToolCategory: String = "NONE",
+    val practicalToolTip: String = ""
 )
 
 data class FreudAiResult(
@@ -218,8 +346,12 @@ data class FreudAiResult(
     val freudFarewellMessage: String,
     val assistantMessage: String,
     val detectedPatterns: List<String>,
+    val defenseMechanisms: List<String> = emptyList(),
+    val resistances: List<String> = emptyList(),
     val overanalysisCount: Int,
     val impulseType: String,
     val regulationTechnique: String,
+    val practicalTools: List<String> = emptyList(),
+    val recommendedToolCategory: String = "NONE",
     val concreteAction: String
 )

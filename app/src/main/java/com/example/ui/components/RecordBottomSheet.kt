@@ -132,20 +132,36 @@ fun RecordBottomSheet(
                 )
             } else {
                 RecordFieldCard("Terapeuta activo", session.parsedActor.displayName)
-                RecordFieldCard(
-                    "Nivel de sobreanálisis",
-                    if (session.handoverTriggered) {
-                        "Relevo calmado activado hacia Dra. Elena (TCC)"
-                    } else {
-                        "${session.overanalysisCount} señal(es) detectada(s)"
-                    }
-                )
-                RecordFieldCard(
-                    "Sueños / Lapsus / Patrones detectados",
-                    session.detectedPatterns.joinToString(" · ")
-                )
+                if (!session.isDirectElenaSession) {
+                    RecordFieldCard(
+                        "Nivel de sobreanálisis",
+                        if (session.handoverTriggered) {
+                            "Relevo calmado activado hacia Dra. Elena (TCC)"
+                        } else {
+                            "${session.overanalysisCount} señal(es) detectada(s)"
+                        }
+                    )
+                    RecordFieldCard(
+                        label = "Mecanismos de defensa del yo",
+                        value = session.defenseMechanisms.joinToString("\n") { "• $it" },
+                        highlighted = session.defenseMechanisms.isNotEmpty(),
+                        highlightColor = personaColors.freudContainer,
+                        highlightAccent = personaColors.freudAccent
+                    )
+                    RecordFieldCard(
+                        label = "Resistencias señaladas",
+                        value = session.detectedResistances.joinToString("\n") { "• $it" },
+                        highlighted = session.detectedResistances.isNotEmpty(),
+                        highlightColor = personaColors.freudContainer,
+                        highlightAccent = personaColors.freudAccent
+                    )
+                    RecordFieldCard(
+                        "Sueños / Lapsus / Patrones detectados",
+                        session.unconsciousPatterns.joinToString(" · ")
+                    )
+                }
                 RecordFieldCard("Perfil de impulso", session.parsedImpulseType.labelEs)
-                RecordFieldCard("Técnica de autocontrol asignada", session.regulationTechnique)
+                RecordFieldCard("Técnica y herramientas prácticas TCC", session.regulationTechnique)
                 RecordFieldCard(
                     label = "Acción / Protocolo comprometido",
                     value = session.concreteAction,

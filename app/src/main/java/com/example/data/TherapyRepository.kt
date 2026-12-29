@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.auth.AuthProviderMode
 import com.example.firebase.OperationType
 import com.example.firebase.handleFirestoreError
 import com.example.model.ChatMessage
@@ -9,6 +10,7 @@ import com.example.model.ImpulseType
 import com.example.model.MessageSender
 import com.example.model.SessionMode
 import com.example.model.SessionStage
+import com.example.model.SessionStartPreset
 import com.example.model.SessionStatus
 import com.example.model.TherapistActor
 import com.example.model.TherapySession
@@ -29,134 +31,227 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
-class TherapyRepository(private val db: FirebaseFirestore) {
+class TherapyRepository private constructor(
+    private val db: FirebaseFirestore?,
+    private val localStore: LocalTherapyStore?,
+    private val localUserId: String?
+) {
 
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+    constructor(db: FirebaseFirestore) : this(
+        db = db,
+        localStore = null,
+        localUserId = null
     )
 
-    private val auth = Firebase.auth
+    constructor(
+        context: Context,
+        authMode: AuthProviderMode,
+        userId: String
+    ) : this(
+        db = if (authMode == AuthProviderMode.GOOGLE) {
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        } else {
+            null
+        },
+        localStore = if (authMode == AuthProviderMode.NICKNAME) {
+            LocalTherapyStore(context.applicationContext, userId)
+        } else {
+            null
+        },
+        localUserId = if (authMode == AuthProviderMode.NICKNAME) userId else null
+    )
+
+    private val auth get() = Firebase.auth
 
     private fun requireUserId(): String {
+        val local = localUserId
+        if (!local.isNullOrBlank()) return local
         val uid = auth.currentUser?.uid
         if (uid.isNullOrBlank()) {
-            throw IllegalStateException("Debes iniciar sesión con Google para guardar tus sesiones.")
+            throw IllegalStateException("Debes iniciar sesión con tu nickname o con Google para guardar tus sesiones.")
         }
         return uid
     }
 
     private fun sessionsCollection(uid: String) =
-        db.collection("users").document(uid).collection("sessions")
+        requireNotNull(db).collection("users").document(uid).collection("sessions")
 
     private fun messagesCollection(uid: String, sessionId: String) =
         sessionsCollection(uid).document(sessionId).collection("messages")
 
-    fun observeSessions(): Flow<List<TherapySession>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/sessions"
-        emitAll(
-            sessionsCollection(uid)
-                .orderBy("updatedAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        TherapySession::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val fsError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (fsError == null && error is CancellationException) throw error
-                    val toLog = fsError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
+    fun observeSessions(): Flow<List<TherapySession>> {
+        val store = localStore
+        if (store != null) return store.observeSessions()
+
+        return flow {
+            val uid = requireUserId()
+            val path = "users/$uid/sessions"
+            emitAll(
+                sessionsCollection(uid)
+                    .orderBy("updatedAt", Query.Direction.DESCENDING)
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            TherapySession::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
                     }
-                    throw error
-                }
-        )
+                    .catch { error ->
+                        val fsError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (fsError == null && error is CancellationException) throw error
+                        val toLog = fsError ?: (error as? Exception)
+                        if (toLog != null && auth.currentUser?.uid == uid) {
+                            handleFirestoreError(toLog, OperationType.LIST, path)
+                        }
+                        throw error
+                    }
+            )
+        }
     }
 
-    fun observeSession(sessionId: String): Flow<TherapySession?> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/sessions/$sessionId"
-        emitAll(
-            sessionsCollection(uid).document(sessionId)
-                .snapshots()
-                .map { snap ->
-                    if (!snap.exists()) null
-                    else snap.toObject(
-                        TherapySession::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val fsError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (fsError == null && error is CancellationException) throw error
-                    val toLog = fsError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.GET, path)
+    fun observeSession(sessionId: String): Flow<TherapySession?> {
+        val store = localStore
+        if (store != null) return store.observeSession(sessionId)
+
+        return flow {
+            val uid = requireUserId()
+            val path = "users/$uid/sessions/$sessionId"
+            emitAll(
+                sessionsCollection(uid).document(sessionId)
+                    .snapshots()
+                    .map { snap ->
+                        if (!snap.exists()) null
+                        else snap.toObject(
+                            TherapySession::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
                     }
-                    throw error
-                }
-        )
+                    .catch { error ->
+                        val fsError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (fsError == null && error is CancellationException) throw error
+                        val toLog = fsError ?: (error as? Exception)
+                        if (toLog != null && auth.currentUser?.uid == uid) {
+                            handleFirestoreError(toLog, OperationType.GET, path)
+                        }
+                        throw error
+                    }
+            )
+        }
     }
 
-    fun observeMessages(sessionId: String): Flow<List<ChatMessage>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/sessions/$sessionId/messages"
-        emitAll(
-            messagesCollection(uid, sessionId)
-                .orderBy("seqOrder", Query.Direction.ASCENDING)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        ChatMessage::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val fsError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (fsError == null && error is CancellationException) throw error
-                    val toLog = fsError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
+    fun observeMessages(sessionId: String): Flow<List<ChatMessage>> {
+        val store = localStore
+        if (store != null) return store.observeMessages(sessionId)
+
+        return flow {
+            val uid = requireUserId()
+            val path = "users/$uid/sessions/$sessionId/messages"
+            emitAll(
+                messagesCollection(uid, sessionId)
+                    .orderBy("seqOrder", Query.Direction.ASCENDING)
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot.toObjects(
+                            ChatMessage::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
                     }
-                    throw error
-                }
-        )
+                    .catch { error ->
+                        val fsError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (fsError == null && error is CancellationException) throw error
+                        val toLog = fsError ?: (error as? Exception)
+                        if (toLog != null && auth.currentUser?.uid == uid) {
+                            handleFirestoreError(toLog, OperationType.LIST, path)
+                        }
+                        throw error
+                    }
+            )
+        }
     }
 
     suspend fun createSession(mode: SessionMode): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/sessions"
+        val preset = if (mode == SessionMode.SOCRATIC_CBT) {
+            SessionStartPreset.SOCRATIC_CBT
+        } else {
+            SessionStartPreset.FREUD_DIVAN
+        }
+        return createSession(preset)
+    }
+
+    suspend fun createSession(preset: SessionStartPreset): Result<String> {
+        val uidPreview = localUserId ?: auth.currentUser?.uid ?: "unauthenticated"
+        var path = "users/$uidPreview/sessions"
         return try {
             val uid = requireUserId()
             val sessionId = "sess_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+            val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+
+            val mode = when (preset) {
+                SessionStartPreset.SOCRATIC_CBT -> SessionMode.SOCRATIC_CBT
+                SessionStartPreset.FREUD_DIVAN,
+                SessionStartPreset.ELENA_LIMITS_IMPULSES -> SessionMode.FREUD_DIVAN
+            }
+            val initialStage = when (preset) {
+                SessionStartPreset.SOCRATIC_CBT -> SessionStage.INTAKE_EVENT
+                SessionStartPreset.FREUD_DIVAN -> SessionStage.FREUD_EXPLORE
+                SessionStartPreset.ELENA_LIMITS_IMPULSES -> SessionStage.TCC_IMPULSE_ASSESS
+            }
+            val initialActor = when (preset) {
+                SessionStartPreset.SOCRATIC_CBT -> TherapistActor.SOCRATIC_CBT
+                SessionStartPreset.FREUD_DIVAN -> TherapistActor.FREUD
+                SessionStartPreset.ELENA_LIMITS_IMPULSES -> TherapistActor.ELENA_TCC
+            }
+            val initialTitle = when (preset) {
+                SessionStartPreset.SOCRATIC_CBT -> "Sesión socrática TCC"
+                SessionStartPreset.FREUD_DIVAN -> "Sesión en el diván"
+                SessionStartPreset.ELENA_LIMITS_IMPULSES -> "Límites e impulsos · Dra. Elena"
+            }
+            val handoverTriggered = preset == SessionStartPreset.ELENA_LIMITS_IMPULSES
+
+            val welcomeMsg = when (preset) {
+                SessionStartPreset.SOCRATIC_CBT ->
+                    "Bienvenido a tu sesión de reestructuración cognitivo-conductual.\n\nNo vengo a darte sermones ni respuestas hechas: iremos paso a paso y con profundidad en cada pregunta para que tú descubras lo que hay debajo de la creencia y construyas una salida realista hasta sellar una acción concreta.\n\nPara empezar: ¿cuál fue el evento desencadenante concreto (qué pasó, dónde, con quién y en qué momento) que detonó tu malestar?"
+                SessionStartPreset.FREUD_DIVAN ->
+                    "Tome asiento, por favor. Aquí examinaremos aquello que se filtra entre líneas: algún sueño reciente, un lapsus, una frase que insiste en repetirse o un patrón que vuelve una y otra vez.\n\nEn cada turno expondré con franqueza los mecanismos de defensa del yo que observe en su relato y le haré saber las resistencias que aparezcan para frenar el cambio. Comprender sin actuar es solo otra forma de defensa. ¿Qué sueño, desliz o patrón trae hoy a consulta?"
+                SessionStartPreset.ELENA_LIMITS_IMPULSES ->
+                    "Hola, soy la Dra. Elena. Este espacio es práctico y directo para cuando cuesta poner un límite sin culpa o frenar un impulso a tiempo.\n\nEn el ícono de herramientas prácticas de arriba tienes guiones copiables (DEAR MAN, Disco rayado, Compra de tiempo) y protocolos de autocontrol (STOP 90s, Surfear el impulso, Plan Si–Entonces, TIPP).\n\nCuéntame: ¿hoy te está costando establecer un límite con alguien o resistir algún impulso concreto?"
+            }
+
+            val store = localStore
+            if (store != null) {
+                val session = TherapySession(
+                    id = sessionId,
+                    userId = uid,
+                    mode = mode.name,
+                    title = initialTitle,
+                    status = SessionStatus.IN_PROGRESS.name,
+                    stage = initialStage.name,
+                    activeActor = initialActor.name,
+                    handoverTriggered = handoverTriggered
+                )
+                val msg = ChatMessage(
+                    id = msgId,
+                    userId = uid,
+                    sessionId = sessionId,
+                    sender = MessageSender.ASSISTANT.name,
+                    author = initialActor.displayName,
+                    content = welcomeMsg,
+                    stageTag = initialStage.name,
+                    seqOrder = 1L
+                )
+                return store.createSession(session, msg)
+            }
+
             val docRef = sessionsCollection(uid).document(sessionId)
             path = docRef.path
-
-            val initialStage = if (mode == SessionMode.SOCRATIC_CBT) {
-                SessionStage.INTAKE_EVENT
-            } else {
-                SessionStage.FREUD_EXPLORE
-            }
-            val initialActor = if (mode == SessionMode.SOCRATIC_CBT) {
-                TherapistActor.SOCRATIC_CBT
-            } else {
-                TherapistActor.FREUD
-            }
-            val initialTitle = if (mode == SessionMode.SOCRATIC_CBT) {
-                "Sesión socrática TCC"
-            } else {
-                "Sesión en el diván"
-            }
 
             val payload = mapOf(
                 "userId" to uid,
@@ -180,19 +275,12 @@ class TherapyRepository(private val db: FirebaseFirestore) {
                 "detectedPatterns" to emptyList<String>(),
                 "overanalysisCount" to 0L,
                 "impulseType" to ImpulseType.NONE.name,
-                "handoverTriggered" to false,
+                "handoverTriggered" to handoverTriggered,
                 "regulationTechnique" to "",
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 
-            val welcomeMsg = if (mode == SessionMode.SOCRATIC_CBT) {
-                "Bienvenido a tu sesión de reestructuración cognitivo-conductual.\n\nNo vengo a decirte qué pensar, sino a hacerte preguntas precisas para que tú mismo descubras claridad y construyas una nueva perspectiva.\n\nPara empezar: ¿cuál fue el evento desencadenante concreto (qué pasó, dónde y con quién) que detonó tu malestar?"
-            } else {
-                "Tome asiento, por favor. Aquí examinaremos aquello que se filtra entre líneas: algún sueño reciente, un lapsus, una frase que insiste en repetirse o un patrón que vuelve una y otra vez.\n\nEso sí, le advierto desde el inicio: comprender sin actuar es una forma elegante de resistencia. ¿Qué sueño, desliz o patrón trae hoy a consulta?"
-            }
-
-            val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
             val msgRef = messagesCollection(uid, sessionId).document(msgId)
             val msgPayload = mapOf(
                 "userId" to uid,
@@ -205,7 +293,7 @@ class TherapyRepository(private val db: FirebaseFirestore) {
                 "createdAt" to FieldValue.serverTimestamp()
             )
 
-            val batch = db.batch()
+            val batch = requireNotNull(db).batch()
             batch.set(docRef, payload)
             batch.set(msgRef, msgPayload)
             batch.commit().await()
@@ -214,7 +302,9 @@ class TherapyRepository(private val db: FirebaseFirestore) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
+            if (localStore == null) {
+                handleFirestoreError(e, OperationType.CREATE, path)
+            }
             Result.failure(e)
         }
     }
@@ -227,13 +317,31 @@ class TherapyRepository(private val db: FirebaseFirestore) {
         stageTag: String,
         seqOrder: Long
     ): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/sessions/$sessionId/messages"
+        val uidPreview = localUserId ?: auth.currentUser?.uid ?: "unauthenticated"
+        var path = "users/$uidPreview/sessions/$sessionId/messages"
         return try {
             val uid = requireUserId()
             require(sessionId.isNotBlank()) { "Session ID vacío" }
             val trimmed = content.trim().take(6000)
             require(trimmed.isNotEmpty()) { "Mensaje vacío" }
             val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+
+            val store = localStore
+            if (store != null) {
+                return store.appendMessage(
+                    ChatMessage(
+                        id = msgId,
+                        userId = uid,
+                        sessionId = sessionId,
+                        sender = sender.name,
+                        author = author.take(80),
+                        content = trimmed,
+                        stageTag = stageTag.take(60),
+                        seqOrder = seqOrder.coerceAtLeast(0L)
+                    )
+                )
+            }
+
             val msgRef = messagesCollection(uid, sessionId).document(msgId)
             path = msgRef.path
 
@@ -252,7 +360,9 @@ class TherapyRepository(private val db: FirebaseFirestore) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
+            if (localStore == null) {
+                handleFirestoreError(e, OperationType.CREATE, path)
+            }
             Result.failure(e)
         }
     }
@@ -261,10 +371,17 @@ class TherapyRepository(private val db: FirebaseFirestore) {
         sessionId: String,
         fields: Map<String, Any>
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/sessions/$sessionId"
+        val uidPreview = localUserId ?: auth.currentUser?.uid ?: "unauthenticated"
+        var path = "users/$uidPreview/sessions/$sessionId"
         return try {
             val uid = requireUserId()
             require(sessionId.isNotBlank()) { "Session ID vacío" }
+
+            val store = localStore
+            if (store != null) {
+                return store.updateSessionFields(sessionId, fields)
+            }
+
             val docRef = sessionsCollection(uid).document(sessionId)
             path = docRef.path
 
@@ -275,7 +392,9 @@ class TherapyRepository(private val db: FirebaseFirestore) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
+            if (localStore == null) {
+                handleFirestoreError(e, OperationType.UPDATE, path)
+            }
             Result.failure(e)
         }
     }
@@ -285,14 +404,21 @@ class TherapyRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun deleteSession(sessionId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/sessions/$sessionId"
+        val uidPreview = localUserId ?: auth.currentUser?.uid ?: "unauthenticated"
+        var path = "users/$uidPreview/sessions/$sessionId"
         return try {
             val uid = requireUserId()
+
+            val store = localStore
+            if (store != null) {
+                return store.deleteSession(sessionId)
+            }
+
             val sessRef = sessionsCollection(uid).document(sessionId)
             path = sessRef.path
 
             val msgs = messagesCollection(uid, sessionId).get().await()
-            val batch = db.batch()
+            val batch = requireNotNull(db).batch()
             for (doc in msgs.documents) {
                 batch.delete(doc.reference)
             }
@@ -302,7 +428,9 @@ class TherapyRepository(private val db: FirebaseFirestore) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
+            if (localStore == null) {
+                handleFirestoreError(e, OperationType.DELETE, path)
+            }
             Result.failure(e)
         }
     }

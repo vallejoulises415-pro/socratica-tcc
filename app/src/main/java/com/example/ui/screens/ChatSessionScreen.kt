@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -80,7 +82,9 @@ import com.example.model.SessionStage
 import com.example.model.SessionStatus
 import com.example.model.TherapistActor
 import com.example.model.TherapySession
+import com.example.model.ToolCategory
 import com.example.ui.components.PersonaAvatar
+import com.example.ui.components.PracticalToolsBottomSheet
 import com.example.ui.components.RecordBottomSheet
 import com.example.ui.components.actorAccentColor
 import com.example.ui.components.actorContainerColor
@@ -93,6 +97,7 @@ fun ChatSessionScreen(
     session: TherapySession?,
     messages: List<ChatMessage>,
     sendState: ChatSendState,
+    recommendedToolCategory: ToolCategory? = null,
     onSendMessage: (String) -> Unit,
     onRetryFailed: () -> Unit,
     onDismissError: () -> Unit,
@@ -102,6 +107,8 @@ fun ChatSessionScreen(
 
     var inputText by rememberSaveable { mutableStateOf("") }
     var showRecordSheet by remember { mutableStateOf(false) }
+    var showToolsSheet by remember { mutableStateOf(false) }
+    var toolsInitialCategory by remember { mutableStateOf(ToolCategory.BOUNDARIES) }
     var intensitySliderValue by remember { mutableFloatStateOf(70f) }
 
     val listState = rememberLazyListState()
@@ -155,6 +162,12 @@ fun ChatSessionScreen(
                     "Ansiedad al 80%",
                     "Frustración y tristeza al 75%"
                 )
+                SessionStage.DEBATE_EVIDENCE,
+                SessionStage.DEBATE_UTILITY,
+                SessionStage.DEBATE_WORST_CASE,
+                SessionStage.DEBATE_CONCLUSION -> listOf(
+                    "Profundicemos más en esta pregunta"
+                )
                 SessionStage.ACTION_SEAL -> listOf(
                     "Escribiré para aclarar sin disculparme de más",
                     "Haré un primer paso de 10 min sin postergarlo"
@@ -167,11 +180,18 @@ fun ChatSessionScreen(
                 "Siempre repito lo mismo y no entiendo por qué no actúo"
             )
             actor == TherapistActor.ELENA_TCC && session.parsedStage == SessionStage.TCC_IMPULSE_ASSESS -> listOf(
+                "Me cuesta poner un límite sin culpa",
+                "Siento un impulso fuerte y no quiero ceder",
                 "Me paralizo y evito actuar (impulso inhibido)",
                 "Siento rabia y reacciono sin filtro (impulso explosivo)"
             )
             else -> emptyList()
         }
+    }
+
+    val openToolsSheet: (ToolCategory) -> Unit = { category ->
+        toolsInitialCategory = category
+        showToolsSheet = true
     }
 
     Column(
@@ -225,6 +245,20 @@ fun ChatSessionScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    if (actor == TherapistActor.ELENA_TCC || actor == TherapistActor.SOCRATIC_CBT) {
+                        IconButton(
+                            onClick = {
+                                openToolsSheet(recommendedToolCategory ?: ToolCategory.BOUNDARIES)
+                            },
+                            modifier = Modifier.testTag("open_tools_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SelfImprovement,
+                                contentDescription = stringResource(R.string.open_tools_cd),
+                                tint = accentColor
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { showRecordSheet = true },
                         modifier = Modifier.testTag("open_record_button")
@@ -244,6 +278,51 @@ fun ChatSessionScreen(
                     color = accentColor,
                     trackColor = accentColor.copy(alpha = 0.14f)
                 )
+
+                if (session.parsedMode == SessionMode.FREUD_DIVAN &&
+                    actor == TherapistActor.FREUD &&
+                    (session.defenseMechanisms.isNotEmpty() || session.detectedResistances.isNotEmpty())
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showRecordSheet = true }
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        session.defenseMechanisms.take(3).forEach { defense ->
+                            val shortLabel = defense.substringBefore(":").trim().take(28)
+                            Surface(
+                                color = personaColors.freudAccent.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(
+                                    text = "Defensa: $shortLabel",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = personaColors.freudAccent,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        session.detectedResistances.take(2).forEach { resistance ->
+                            val shortLabel = resistance.substringBefore(":").trim().take(28)
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, personaColors.freudAccent.copy(alpha = 0.35f))
+                            ) {
+                                Text(
+                                    text = "Resistencia: $shortLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = personaColors.onFreudContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -399,6 +478,53 @@ fun ChatSessionScreen(
             }
         }
 
+        // Quick practical tools bar for Dra. Elena or AI-recommended CBT tools
+        if (!isCompleted && (actor == TherapistActor.ELENA_TCC || recommendedToolCategory != null)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { openToolsSheet(ToolCategory.BOUNDARIES) },
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, personaColors.elenaAccent.copy(alpha = 0.4f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .testTag("chat_tools_boundaries_button")
+                ) {
+                    Text(
+                        text = "Herramientas: Límites",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = personaColors.elenaAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = { openToolsSheet(ToolCategory.IMPULSE) },
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, personaColors.elenaAccent.copy(alpha = 0.4f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .testTag("chat_tools_impulse_button")
+                ) {
+                    Text(
+                        text = "Herramientas: Impulsos",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = personaColors.elenaAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
         // Quick-prompt chips
         if (quickChips.isNotEmpty() && !isThinking) {
             Row(
@@ -510,6 +636,17 @@ fun ChatSessionScreen(
         RecordBottomSheet(
             session = session,
             onDismiss = { showRecordSheet = false }
+        )
+    }
+
+    if (showToolsSheet) {
+        PracticalToolsBottomSheet(
+            initialCategory = toolsInitialCategory,
+            onDismiss = { showToolsSheet = false },
+            onUseInChat = { prompt ->
+                showToolsSheet = false
+                onSendMessage(prompt)
+            }
         )
     }
 }

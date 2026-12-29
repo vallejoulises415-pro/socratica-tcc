@@ -9,9 +9,11 @@ import com.example.model.ChatMessage
 import com.example.model.MessageSender
 import com.example.model.SessionMode
 import com.example.model.SessionStage
+import com.example.model.SessionStartPreset
 import com.example.model.SessionStatus
 import com.example.model.TherapistActor
 import com.example.model.TherapySession
+import com.example.model.ToolCategory
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -67,6 +69,9 @@ class TherapyViewModel(
 
     private val _transientBanner = MutableStateFlow<String?>(null)
     val transientBanner: StateFlow<String?> = _transientBanner.asStateFlow()
+
+    private val _recommendedToolCategory = MutableStateFlow<ToolCategory?>(null)
+    val recommendedToolCategory: StateFlow<ToolCategory?> = _recommendedToolCategory.asStateFlow()
 
     val sessionsState: StateFlow<SessionsUiState> = repository.observeSessions()
         .map<List<TherapySession>, SessionsUiState> { SessionsUiState.Success(it) }
@@ -126,11 +131,13 @@ class TherapyViewModel(
 
     fun openSession(sessionId: String) {
         _chatSendState.value = ChatSendState.Idle
+        _recommendedToolCategory.value = null
         _activeSessionId.value = sessionId
     }
 
     fun closeChat() {
         _chatSendState.value = ChatSendState.Idle
+        _recommendedToolCategory.value = null
         _activeSessionId.value = null
     }
 
@@ -143,13 +150,27 @@ class TherapyViewModel(
     }
 
     fun createAndOpenSession(mode: SessionMode) {
+        val preset = if (mode == SessionMode.SOCRATIC_CBT) {
+            SessionStartPreset.SOCRATIC_CBT
+        } else {
+            SessionStartPreset.FREUD_DIVAN
+        }
+        createAndOpenSession(preset)
+    }
+
+    fun createAndOpenSession(preset: SessionStartPreset) {
         if (_isCreatingSession.value) return
         viewModelScope.launch {
             _isCreatingSession.value = true
-            val result = repository.createSession(mode)
+            val result = repository.createSession(preset)
             _isCreatingSession.value = false
             result.onSuccess { sessionId ->
                 _chatSendState.value = ChatSendState.Idle
+                _recommendedToolCategory.value = if (preset == SessionStartPreset.ELENA_LIMITS_IMPULSES) {
+                    ToolCategory.BOUNDARIES
+                } else {
+                    null
+                }
                 _activeSessionId.value = sessionId
             }.onFailure { err ->
                 _transientBanner.value = err.localizedMessage ?: "No se pudo crear la sesión."
@@ -234,6 +255,10 @@ class TherapyViewModel(
         )
         botWrite.getOrThrow()
 
+        ToolCategory.fromRaw(ai.recommendedToolCategory)?.let { category ->
+            _recommendedToolCategory.value = category
+        }
+
         val updates = mapOf<String, Any>(
             "title" to ai.sessionTitle.take(120),
             "status" to statusStr,
@@ -283,7 +308,7 @@ class TherapyViewModel(
                 sessionId = session.id,
                 sender = MessageSender.SYSTEM,
                 author = "Relevo clínico",
-                content = "Sigmund Freud cede la consulta con calma a la Dra. Elena (TCC · Autocontrol y regulación de impulsos inhibidos y explosivos).",
+                content = "Sigmund Freud cede la consulta con calma a la Dra. Elena (TCC · autocontrol, límites asertivos y regulación de impulsos).",
                 stageTag = SessionStage.TCC_IMPULSE_ASSESS.name,
                 seqOrder = seqCursor
             ).getOrThrow()
@@ -300,16 +325,45 @@ class TherapyViewModel(
             seqOrder = seqCursor
         ).getOrThrow()
 
+        val packedObservations = TherapySession.packFreudObservations(
+            patterns = ai.detectedPatterns,
+            defenses = ai.defenseMechanisms,
+            resistances = ai.resistances
+        )
+
+        val formattedRegulation = buildString {
+            val base = ai.regulationTechnique.trim()
+            if (base.isNotEmpty()) append(base)
+            val cleanTools = ai.practicalTools
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !base.contains(it, ignoreCase = true) }
+            if (cleanTools.isNotEmpty()) {
+                if (isNotEmpty()) append("\n")
+                append("Herramientas: ")
+                append(cleanTools.joinToString(" · "))
+            }
+        }.take(1000)
+
+        val suggestedCategory = ToolCategory.fromRaw(ai.recommendedToolCategory)
+            ?: if (speakingActor == TherapistActor.ELENA_TCC && ai.impulseType != "NONE") {
+                ToolCategory.IMPULSE
+            } else {
+                null
+            }
+        if (suggestedCategory != null) {
+            _recommendedToolCategory.value = suggestedCategory
+        }
+
         val updates = mapOf<String, Any>(
             "title" to ai.sessionTitle.take(120),
             "status" to statusStr,
             "stage" to stageStr,
             "activeActor" to speakingActor.name,
-            "detectedPatterns" to ai.detectedPatterns.take(20),
+            "detectedPatterns" to packedObservations,
             "overanalysisCount" to ai.overanalysisCount.toLong().coerceIn(0L, 10L),
             "impulseType" to ai.impulseType,
             "handoverTriggered" to handoverHappened,
-            "regulationTechnique" to ai.regulationTechnique.take(1000),
+            "regulationTechnique" to formattedRegulation,
             "concreteAction" to ai.concreteAction.take(1500)
         )
         repository.updateSessionFields(session.id, updates).getOrThrow()

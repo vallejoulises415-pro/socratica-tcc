@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -93,23 +94,41 @@ fun onGoogleSignInClicked(
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
-        onAuthError("Falta la configuración de acceso con Google (default_web_client_id).")
+        onAuthError(
+            "Falta la configuración de acceso con Google. Puedes entrar de inmediato creando tu nickname arriba."
+        )
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
+    val primaryRequest = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
+        .build()
+    val fallbackGoogleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false)
+        .setServerClientId(clientId)
+        .build()
+    val fallbackRequest = GetCredentialRequest.Builder()
+        .addCredentialOption(fallbackGoogleIdOption)
         .build()
 
     scope.launch {
         try {
-            val credential = credentialManager.getCredential(activity, request).credential
+            val credential = try {
+                credentialManager.getCredential(activity, primaryRequest).credential
+            } catch (e: GetCredentialCancellationException) {
+                throw e
+            } catch (e: GetCredentialException) {
+                Log.w("Auth", "Primary Google Sign-In failed, trying GetGoogleIdOption fallback", e)
+                credentialManager.getCredential(activity, fallbackRequest).credential
+            }
             if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Tipo de credencial inesperado.")
+                onAuthError(
+                    "Tipo de credencial inesperado. Puedes entrar de inmediato creando tu nickname arriba."
+                )
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
@@ -118,7 +137,11 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "No se pudo iniciar sesión con Google.")
+            onAuthError(
+                "No se pudo iniciar sesión con Google en esta compilación de prueba " +
+                    "(la firma SHA-1 del APK puede no estar registrada en Firebase Console). " +
+                    "Puedes entrar ahora mismo creando tu propio nickname en la parte superior."
+            )
         }
     }
 }

@@ -47,6 +47,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.ClinicalAiEngine
+import com.example.auth.AppUser
+import com.example.auth.AuthProviderMode
+import com.example.auth.LocalAuthManager
 import com.example.auth.signOutUser
 import com.example.data.TherapyRepository
 import com.example.firebase.configureAppCheck
@@ -81,25 +84,48 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun SocraticaAppRoot() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val localAuthManager = remember { LocalAuthManager(context.applicationContext) }
+    val localProfile by localAuthManager.activeProfile.collectAsStateWithLifecycle()
+    var firebaseUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+            firebaseUser = auth.currentUser
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+    val currentUser: AppUser? = when {
+        firebaseUser != null -> AppUser(
+            uid = firebaseUser!!.uid,
+            displayName = firebaseUser!!.displayName?.takeIf { it.isNotBlank() } ?: "Consultante",
+            authMode = AuthProviderMode.GOOGLE
+        )
+        localProfile != null -> AppUser(
+            uid = localProfile!!.uid,
+            displayName = localProfile!!.nickname,
+            authMode = AuthProviderMode.NICKNAME
+        )
+        else -> null
+    }
+
+    if (currentUser == null) {
+        AuthScreen(
+            initialNickname = localAuthManager.lastNickname(),
+            onNicknameSignIn = { raw ->
+                localAuthManager.signInWithNickname(raw).exceptionOrNull()?.message
+            },
+            onAuthSuccess = {
+                firebaseUser = Firebase.auth.currentUser
+            }
+        )
     } else {
-        val uid = user.uid
-        key(uid) {
+        key(currentUser.uid, currentUser.authMode) {
             AuthenticatedWorkspace(
-                uid = uid,
-                displayName = user.displayName
+                user = currentUser,
+                localAuthManager = localAuthManager
             )
         }
     }
@@ -107,19 +133,23 @@ private fun SocraticaAppRoot() {
 
 @Composable
 private fun AuthenticatedWorkspace(
-    uid: String,
-    displayName: String?
+    user: AppUser,
+    localAuthManager: LocalAuthManager
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
 
     val vm: TherapyViewModel = viewModel(
-        key = uid,
+        key = "${user.authMode.name}_${user.uid}",
         factory = viewModelFactory {
             initializer {
                 TherapyViewModel(
-                    repository = TherapyRepository(context.applicationContext),
+                    repository = TherapyRepository(
+                        context = context.applicationContext,
+                        authMode = user.authMode,
+                        userId = user.uid
+                    ),
                     aiEngine = ClinicalAiEngine()
                 )
             }
@@ -134,12 +164,14 @@ private fun AuthenticatedWorkspace(
     val sessionsState by vm.sessionsState.collectAsStateWithLifecycle()
     val isCreating by vm.isCreatingSession.collectAsStateWithLifecycle()
     val transientBanner by vm.transientBanner.collectAsStateWithLifecycle()
+    val recommendedToolCategory by vm.recommendedToolCategory.collectAsStateWithLifecycle()
 
     if (activeSessionId != null) {
         ChatSessionScreen(
             session = activeSession,
             messages = activeMessages,
             sendState = chatSendState,
+            recommendedToolCategory = recommendedToolCategory,
             onSendMessage = { vm.sendMessage(it) },
             onRetryFailed = { vm.retryFailedMessage() },
             onDismissError = { vm.dismissChatError() },
@@ -218,19 +250,23 @@ private fun AuthenticatedWorkspace(
                     when (selectedTab) {
                         AppTab.HOME -> {
                             HomeScreen(
-                                userDisplayName = displayName,
+                                userDisplayName = user.displayName,
                                 sessions = sessions,
                                 isCreating = isCreating,
                                 errorMessage = errorMsg,
-                                onStartMode = { mode ->
+                                onStartPreset = { preset ->
                                     vm.dismissBanner()
-                                    vm.createAndOpenSession(mode)
+                                    vm.createAndOpenSession(preset)
                                 },
                                 onResumeSession = { vm.openSession(it) },
                                 onToggleActionDone = { id, done -> vm.toggleActionDone(id, done) },
                                 onOpenActionsTab = { vm.selectTab(AppTab.ACTIONS) },
                                 onSignOut = {
-                                    signOutUser(credentialManager, scope)
+                                    if (user.authMode == AuthProviderMode.GOOGLE) {
+                                        signOutUser(credentialManager, scope)
+                                    } else {
+                                        localAuthManager.signOut()
+                                    }
                                 }
                             )
                         }

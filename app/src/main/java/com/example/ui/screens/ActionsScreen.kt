@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ImpulseType
 import com.example.model.TherapySession
+import com.example.model.ToolCategory
+import com.example.ui.components.PracticalToolsBottomSheet
 import com.example.ui.theme.LocalPersonaColors
 import kotlinx.coroutines.delay
 
@@ -71,6 +74,9 @@ fun ActionsScreen(
     modifier: Modifier = Modifier
 ) {
     val personaColors = LocalPersonaColors.current
+    var showToolsSheet by remember { mutableStateOf(false) }
+    var toolsInitialCategory by remember { mutableStateOf(ToolCategory.BOUNDARIES) }
+
     val committed = remember(sessions) {
         sessions.filter { it.concreteAction.isNotBlank() || it.regulationTechnique.isNotBlank() }
     }
@@ -106,6 +112,75 @@ fun ActionsScreen(
             // Interactive 90-second STOP Protocol timer
             item {
                 StopNinetySecondTimerCard()
+            }
+
+            // Practical CBT Toolbox Card (Boundaries & Impulse Control)
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, personaColors.elenaAccent.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SelfImprovement,
+                                contentDescription = null,
+                                tint = personaColors.elenaAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = "Caja de herramientas TCC",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "Guiones copiables y protocolos paso a paso para poner límites sin culpa o frenar un impulso.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    toolsInitialCategory = ToolCategory.BOUNDARIES
+                                    showToolsSheet = true
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = personaColors.elenaAccent),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .testTag("actions_tools_boundaries_button")
+                            ) {
+                                Text("Límites asertivos", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    toolsInitialCategory = ToolCategory.IMPULSE
+                                    showToolsSheet = true
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .testTag("actions_tools_impulse_button")
+                            ) {
+                                Text("Control de impulsos", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
 
             item {
@@ -178,6 +253,14 @@ fun ActionsScreen(
 
             item { Spacer(modifier = Modifier.height(12.dp)) }
         }
+    }
+
+    if (showToolsSheet) {
+        PracticalToolsBottomSheet(
+            initialCategory = toolsInitialCategory,
+            onDismiss = { showToolsSheet = false },
+            onUseInChat = null
+        )
     }
 }
 
