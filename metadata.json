@@ -1,0 +1,6 @@
+{
+  "name": "Socrática TCC",
+  "description": "Aplicación Android de diálogo socrático para reestructuración cognitivo-conductual en 4 debates con registro de acción concreta y diván alternativo de Sigmund Freud con relevo a terapeuta TCC de autocontrol e impulsos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

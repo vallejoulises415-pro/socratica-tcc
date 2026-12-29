@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "TherapySession": {
+      "title": "TherapySession",
+      "description": "A user-owned Socratic CBT restructuring session or Sigmund Freud couch session with optional handover to CBT impulse regulation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the session owner."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["SOCRATIC_CBT", "FREUD_DIVAN"],
+          "description": "Selected therapeutic mode."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short session summary title (1-120 chars)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["IN_PROGRESS", "COMPLETED"],
+          "description": "Current session lifecycle status."
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "INTAKE_EVENT",
+            "INTAKE_THOUGHT",
+            "INTAKE_EMOTION",
+            "DEBATE_EVIDENCE",
+            "DEBATE_UTILITY",
+            "DEBATE_WORST_CASE",
+            "DEBATE_CONCLUSION",
+            "ACTION_SEAL",
+            "FREUD_EXPLORE",
+            "TCC_IMPULSE_ASSESS",
+            "TCC_REGULATION",
+            "COMPLETED"
+          ],
+          "description": "Current state-machine stage of the therapeutic conversation."
+        },
+        "activeActor": {
+          "type": "string",
+          "enum": ["SOCRATIC_CBT", "FREUD", "ELENA_TCC"],
+          "description": "Currently active therapist persona."
+        },
+        "triggerEvent": {
+          "type": "string",
+          "description": "Triggering situation/event (A)."
+        },
+        "automaticThought": {
+          "type": "string",
+          "description": "Automatic thought or core belief (B)."
+        },
+        "primaryEmotion": {
+          "type": "string",
+          "description": "Primary emotion label (C)."
+        },
+        "initialIntensity": {
+          "type": "integer",
+          "description": "Initial emotion intensity from 0 to 100."
+        },
+        "evidenceSummary": {
+          "type": "string",
+          "description": "Debate 1 summary: objective evidence for and against the belief."
+        },
+        "utilitySummary": {
+          "type": "string",
+          "description": "Debate 2 summary: usefulness and cost of maintaining the belief."
+        },
+        "worstCaseSummary": {
+          "type": "string",
+          "description": "Debate 3 summary: decatastrophizing and coping plan for worst case."
+        },
+        "userConclusion": {
+          "type": "string",
+          "description": "Debate 4 summary: user's own balanced alternative conclusion."
+        },
+        "finalEmotion": {
+          "type": "string",
+          "description": "Final emotion label after Socratic debate."
+        },
+        "finalIntensity": {
+          "type": "integer",
+          "description": "Final emotion intensity from 0 to 100."
+        },
+        "concreteAction": {
+          "type": "string",
+          "description": "Concrete observable behavioral action sealing the restructuring."
+        },
+        "actionDone": {
+          "type": "boolean",
+          "description": "Whether the user has marked the concrete behavioral action as completed."
+        },
+        "detectedPatterns": {
+          "type": "string",
+          "description": "Bounded array of up to 20 unconscious patterns, dreams, or slips noted in Freud mode."
+        },
+        "overanalysisCount": {
+          "type": "integer",
+          "description": "Counter tracking rumination/overanalysis signals before calm handover to Dra. Elena (0-10)."
+        },
+        "impulseType": {
+          "type": "string",
+          "enum": ["NONE", "INHIBITED", "EXPLOSIVE"],
+          "description": "Impulse profile targeted by Dra. Elena TCC regulation."
+        },
+        "handoverTriggered": {
+          "type": "boolean",
+          "description": "Whether Freud calmly handed the session over to Dra. Elena."
+        },
+        "regulationTechnique": {
+          "type": "string",
+          "description": "Self-control or impulse regulation technique assigned."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp (clients write FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last updated server timestamp (clients write FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "mode",
+        "title",
+        "status",
+        "stage",
+        "activeActor",
+        "triggerEvent",
+        "automaticThought",
+        "primaryEmotion",
+        "initialIntensity",
+        "evidenceSummary",
+        "utilitySummary",
+        "worstCaseSummary",
+        "userConclusion",
+        "finalEmotion",
+        "finalIntensity",
+        "concreteAction",
+        "actionDone",
+        "detectedPatterns",
+        "overanalysisCount",
+        "impulseType",
+        "handoverTriggered",
+        "regulationTechnique",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single message within a therapy session conversation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the session owner."
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "ID of the parent therapy session."
+        },
+        "sender": {
+          "type": "string",
+          "enum": ["USER", "ASSISTANT", "SYSTEM"],
+          "description": "Who sent the message."
+        },
+        "author": {
+          "type": "string",
+          "description": "Display author label."
+        },
+        "content": {
+          "type": "string",
+          "description": "Message body text (1-6000 chars)."
+        },
+        "stageTag": {
+          "type": "string",
+          "description": "Stage identifier at the time the message was sent."
+        },
+        "seqOrder": {
+          "type": "integer",
+          "description": "Monotonic message sequence order."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (clients write FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "sessionId",
+        "sender",
+        "author",
+        "content",
+        "stageTag",
+        "seqOrder",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/TherapySession" },
+      "description": "Per-user therapy sessions containing the structured CBT restructuring record or Freud/Elena regulation log."
+    },
+    "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Chat messages belonging to a user's therapy session."
+    }
+  }
+}

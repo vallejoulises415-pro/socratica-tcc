@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">Socrática TCC</string>
+    <string name="app_tagline">Reestructuración cognitivo-conductual guiada por preguntas</string>
+    <string name="sign_in_google">Continuar con Google</string>
+    <string name="sign_in_subtitle">Tus sesiones y compromisos conductuales se guardan de forma privada y segura en tu cuenta.</string>
+    <string name="ethical_disclaimer">Herramienta de autoexploración educativa basada en TCC y psicoanálisis reflexivo. No sustituye atención psicológica o psiquiátrica profesional ni servicios de emergencia.</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_sessions">Sesiones</string>
+    <string name="nav_actions">Acciones</string>
+    <string name="mode_cbt_title">Diálogo Socrático TCC</string>
+    <string name="mode_cbt_subtitle">Evento, pensamiento y emoción seguidos de 4 debates guiados y sello conductual.</string>
+    <string name="mode_freud_title">Diván de Freud</string>
+    <string name="mode_freud_subtitle">Sueños, lapsus y patrones orientados a la acción, con relevo calmado a la Dra. Elena (TCC).</string>
+    <string name="start_session">Iniciar sesión</string>
+    <string name="resume_session">Retomar sesión</string>
+    <string name="record_sheet_title">Expediente en vivo</string>
+    <string name="export_record">Compartir ficha</string>
+    <string name="delete_session_title">¿Eliminar sesión?</string>
+    <string name="delete_session_body">Esta conversación y su ficha registrada se borrarán de tu cuenta.</string>
+    <string name="confirm_delete">Eliminar</string>
+    <string name="cancel">Cancelar</string>
+    <string name="retry">Reintentar</string>
+    <string name="sign_out">Cerrar sesión</string>
+    <string name="chat_placeholder">Escribe tu respuesta con honestidad…</string>
+    <string name="send_cd">Enviar mensaje</string>
+    <string name="back_cd">Volver</string>
+    <string name="open_record_cd">Abrir expediente en vivo</string>
+    <string name="auth_hero_cd">Escritorio tranquilo con cuaderno abierto y taza de té</string>
+    <string name="socratic_avatar_cd">Avatar del Terapeuta Socrático TCC</string>
+    <string name="freud_avatar_cd">Avatar de Sigmund Freud</string>
+    <string name="elena_avatar_cd">Avatar de la Dra. Elena, Terapeuta TCC</string>
+    <string name="timer_stop_title">Pausa de 90 segundos · Protocolo STOP</string>
+    <string name="timer_start">Iniciar pausa</string>
+    <string name="timer_reset">Reiniciar</string>
+</resources>

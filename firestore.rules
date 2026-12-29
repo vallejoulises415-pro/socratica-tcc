@@ -1,0 +1,200 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidMode(mode) {
+      return mode in ['SOCRATIC_CBT', 'FREUD_DIVAN'];
+    }
+
+    function isValidStatus(status) {
+      return status in ['IN_PROGRESS', 'COMPLETED'];
+    }
+
+    function isValidStage(stage) {
+      return stage in [
+        'INTAKE_EVENT',
+        'INTAKE_THOUGHT',
+        'INTAKE_EMOTION',
+        'DEBATE_EVIDENCE',
+        'DEBATE_UTILITY',
+        'DEBATE_WORST_CASE',
+        'DEBATE_CONCLUSION',
+        'ACTION_SEAL',
+        'FREUD_EXPLORE',
+        'TCC_IMPULSE_ASSESS',
+        'TCC_REGULATION',
+        'COMPLETED'
+      ];
+    }
+
+    function isValidActor(actor) {
+      return actor in ['SOCRATIC_CBT', 'FREUD', 'ELENA_TCC'];
+    }
+
+    function isValidImpulseType(impulseType) {
+      return impulseType in ['NONE', 'INHIBITED', 'EXPLOSIVE'];
+    }
+
+    function isValidSender(sender) {
+      return sender in ['USER', 'ASSISTANT', 'SYSTEM'];
+    }
+
+    function isValidPatterns(patterns) {
+      return patterns is list &&
+             patterns.size() <= 20 &&
+             (patterns.size() == 0 || (patterns[0] is string && patterns[0].size() <= 120));
+    }
+
+    function isValidSession(data, userId) {
+      return data.userId == userId &&
+             isValidMode(data.mode) &&
+             isBoundedString(data.title, 1, 120) &&
+             isValidStatus(data.status) &&
+             isValidStage(data.stage) &&
+             isValidActor(data.activeActor) &&
+             isBoundedString(data.triggerEvent, 0, 2000) &&
+             isBoundedString(data.automaticThought, 0, 2000) &&
+             isBoundedString(data.primaryEmotion, 0, 200) &&
+             data.initialIntensity is int && data.initialIntensity >= 0 && data.initialIntensity <= 100 &&
+             isBoundedString(data.evidenceSummary, 0, 2000) &&
+             isBoundedString(data.utilitySummary, 0, 2000) &&
+             isBoundedString(data.worstCaseSummary, 0, 2000) &&
+             isBoundedString(data.userConclusion, 0, 2000) &&
+             isBoundedString(data.finalEmotion, 0, 200) &&
+             data.finalIntensity is int && data.finalIntensity >= 0 && data.finalIntensity <= 100 &&
+             isBoundedString(data.concreteAction, 0, 1500) &&
+             data.actionDone is bool &&
+             isValidPatterns(data.detectedPatterns) &&
+             data.overanalysisCount is int && data.overanalysisCount >= 0 && data.overanalysisCount <= 10 &&
+             isValidImpulseType(data.impulseType) &&
+             data.handoverTriggered is bool &&
+             isBoundedString(data.regulationTechnique, 0, 1000) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data, userId, sessionId) {
+      return data.userId == userId &&
+             data.sessionId == sessionId &&
+             isValidSender(data.sender) &&
+             isBoundedString(data.author, 0, 80) &&
+             isBoundedString(data.content, 1, 6000) &&
+             isBoundedString(data.stageTag, 0, 60) &&
+             data.seqOrder is int && data.seqOrder >= 0 &&
+             data.createdAt is timestamp;
+    }
+
+    // --- User-Scoped Therapy Sessions ---
+    match /users/{userId}/sessions/{sessionId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(sessionId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(sessionId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'mode', 'title', 'status', 'stage', 'activeActor',
+                         'triggerEvent', 'automaticThought', 'primaryEmotion', 'initialIntensity',
+                         'evidenceSummary', 'utilitySummary', 'worstCaseSummary',
+                         'userConclusion', 'finalEmotion', 'finalIntensity',
+                         'concreteAction', 'actionDone',
+                         'detectedPatterns', 'overanalysisCount', 'impulseType',
+                         'handoverTriggered', 'regulationTechnique',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'mode', 'title', 'status', 'stage', 'activeActor',
+                         'triggerEvent', 'automaticThought', 'primaryEmotion', 'initialIntensity',
+                         'evidenceSummary', 'utilitySummary', 'worstCaseSummary',
+                         'userConclusion', 'finalEmotion', 'finalIntensity',
+                         'concreteAction', 'actionDone',
+                         'detectedPatterns', 'overanalysisCount', 'impulseType',
+                         'handoverTriggered', 'regulationTechnique',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSession(incoming(), userId) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isOwner(userId) &&
+                       isValidId(sessionId) &&
+                       isValidSession(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().mode == existing().mode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt <= request.time &&
+                       (
+                         // Action 1: Toggle concrete behavioral action completion even after session is COMPLETED
+                         incoming().diff(existing()).affectedKeys().hasOnly(['actionDone', 'updatedAt']) ||
+                         // Action 2: Advance session state and record fields while in progress
+                         (
+                           existing().status != 'COMPLETED' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'status', 'stage', 'activeActor',
+                             'triggerEvent', 'automaticThought', 'primaryEmotion', 'initialIntensity',
+                             'evidenceSummary', 'utilitySummary', 'worstCaseSummary',
+                             'userConclusion', 'finalEmotion', 'finalIntensity',
+                             'concreteAction', 'actionDone',
+                             'detectedPatterns', 'overanalysisCount', 'impulseType',
+                             'handoverTriggered', 'regulationTechnique',
+                             'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(sessionId);
+
+      // --- Messages Subcollection ---
+      match /messages/{messageId} {
+        allow list: if isOwner(userId) && isValidId(sessionId);
+        allow get: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'sessionId', 'sender', 'author',
+                           'content', 'stageTag', 'seqOrder', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'sessionId', 'sender', 'author',
+                           'content', 'stageTag', 'seqOrder', 'createdAt'
+                         ]) &&
+                         isValidMessage(incoming(), userId, sessionId) &&
+                         incoming().createdAt <= request.time;
+
+        // Messages are append-only clinical transcripts; disallow edits, allow owner delete (for session cleanup)
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+      }
+    }
+  }
+}
