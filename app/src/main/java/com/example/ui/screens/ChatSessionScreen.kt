@@ -461,14 +461,14 @@ fun ChatSessionScreen(
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (err.isAppCheckError) {
+                            if (err.isAppCheckError || err.needsAiConfig) {
                                 Button(
                                     onClick = { showAppCheckSheet = true },
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier.testTag("open_app_check_from_error_button")
                                 ) {
-                                    Text("Configurar App Check", style = MaterialTheme.typography.labelMedium)
+                                    Text("Configurar IA", style = MaterialTheme.typography.labelMedium)
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
                             }

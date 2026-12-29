@@ -7,14 +7,14 @@ Aplicación Android de diálogo socrático para reestructuración cognitivo-cond
 - **Debate socrático en 4 pasos**: la app guía el cuestionamiento de un pensamiento automático hasta formular una acción concreta.
 - **Personas**: diálogo con el avatar socrático, con Elena y con el diván de Freud, con relevo a un terapeuta TCC enfocado en autocontrol e impulsos.
 - **Historial**: registro de sesiones y acciones para dar seguimiento.
-- **IA clínica**: respuestas generadas con Gemini a través de Firebase AI Logic con App Check (sin clave de API en el código).
-- **Cuenta y datos**: autenticación con Google y datos en Cloud Firestore.
+- **IA clínica**: respuestas generadas con Gemini (`gemini-3.8-flash` con respaldo `gemini-3.5-flash-lite`), usando una API key gratuita de Google AI Studio guardada en local (sin bloqueo de Firebase App Check) o, de forma opcional, Firebase AI Logic con App Check.
+- **Cuenta y datos**: acceso local inmediato por nickname (guardado privado en el dispositivo) u opcionalmente autenticación con Google y respaldo en Cloud Firestore.
 
 ## Tecnología
 
 - Kotlin + Jetpack Compose (Material 3)
-- Firebase: Authentication, Cloud Firestore, AI Logic (Gemini), App Check
-- minSdk 24 · targetSdk 37 · versionName 1.0
+- Gemini Developer API v1beta (modo directo local con API key del usuario) + Firebase (opcional): Authentication, Cloud Firestore, AI Logic, App Check
+- minSdk 24 · targetSdk 37 · versionName 1.4
 
 ## Compilar
 

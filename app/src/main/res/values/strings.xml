@@ -36,7 +36,7 @@
     <string name="back_cd">Volver</string>
     <string name="open_record_cd">Abrir expediente en vivo</string>
     <string name="open_tools_cd">Abrir herramientas prácticas TCC</string>
-    <string name="app_check_settings_cd">Configurar conexión Firebase App Check</string>
+    <string name="app_check_settings_cd">Configurar conexión de IA (Gemini o Firebase)</string>
     <string name="auth_hero_cd">Escritorio tranquilo con cuaderno abierto y taza de té</string>
     <string name="socratic_avatar_cd">Avatar del Terapeuta Socrático TCC</string>
     <string name="freud_avatar_cd">Avatar de Sigmund Freud</string>

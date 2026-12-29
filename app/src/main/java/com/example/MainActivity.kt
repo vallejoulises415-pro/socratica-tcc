@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,11 +48,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.ClinicalAiEngine
+import com.example.ai.GeminiApiKeyManager
 import com.example.auth.AppUser
 import com.example.auth.AuthProviderMode
 import com.example.auth.LocalAuthManager
 import com.example.auth.signOutUser
 import com.example.data.TherapyRepository
+import com.example.firebase.AppCheckManager
 import com.example.firebase.configureAppCheck
 import com.example.ui.components.AppCheckConfigSheet
 import com.example.ui.screens.ActionsScreen
@@ -88,14 +91,19 @@ private fun SocraticaAppRoot() {
     val context = LocalContext.current
     val localAuthManager = remember { LocalAuthManager(context.applicationContext) }
     val localProfile by localAuthManager.activeProfile.collectAsStateWithLifecycle()
-    var firebaseUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
+    var firebaseUser by remember { mutableStateOf(firebaseAuth?.currentUser) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            firebaseUser = auth.currentUser
+    DisposableEffect(firebaseAuth) {
+        if (firebaseAuth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                firebaseUser = auth.currentUser
+            }
+            firebaseAuth.addAuthStateListener(listener)
+            onDispose { firebaseAuth.removeAuthStateListener(listener) }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     val currentUser: AppUser? = when {
@@ -119,7 +127,7 @@ private fun SocraticaAppRoot() {
                 localAuthManager.signInWithNickname(raw).exceptionOrNull()?.message
             },
             onAuthSuccess = {
-                firebaseUser = Firebase.auth.currentUser
+                firebaseUser = firebaseAuth?.currentUser
             }
         )
     } else {
@@ -151,7 +159,7 @@ private fun AuthenticatedWorkspace(
                         authMode = user.authMode,
                         userId = user.uid
                     ),
-                    aiEngine = ClinicalAiEngine()
+                    aiEngine = ClinicalAiEngine(appContext = context.applicationContext)
                 )
             }
         }
@@ -167,6 +175,11 @@ private fun AuthenticatedWorkspace(
     val transientBanner by vm.transientBanner.collectAsStateWithLifecycle()
     val recommendedToolCategory by vm.recommendedToolCategory.collectAsStateWithLifecycle()
     var showAppCheckSheet by remember { mutableStateOf(false) }
+    var aiConfigRevision by remember { mutableIntStateOf(0) }
+    val isAiReadyLocally = remember(aiConfigRevision) {
+        GeminiApiKeyManager.isDirectModeActive(context) ||
+            AppCheckManager.getSavedDebugToken(context) != null
+    }
 
     if (activeSessionId != null) {
         ChatSessionScreen(
@@ -270,7 +283,8 @@ private fun AuthenticatedWorkspace(
                                     } else {
                                         localAuthManager.signOut()
                                     }
-                                }
+                                },
+                                isAiReadyLocally = isAiReadyLocally
                             )
                         }
 
@@ -303,7 +317,10 @@ private fun AuthenticatedWorkspace(
 
     if (showAppCheckSheet) {
         AppCheckConfigSheet(
-            onDismiss = { showAppCheckSheet = false }
+            onDismiss = {
+                showAppCheckSheet = false
+                aiConfigRevision++
+            }
         )
     }
 }

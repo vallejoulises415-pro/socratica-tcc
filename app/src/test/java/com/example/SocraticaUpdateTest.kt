@@ -2,6 +2,14 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.ai.AiBackendMode
+import com.example.ai.ClinicalAiEngine
+import com.example.ai.DirectGeminiClient
+import com.example.ai.GeminiApiException
+import com.example.ai.GeminiApiKeyManager
+import com.example.ai.GeminiApiKeySaveResult
+import com.example.ai.GeminiHttpResponse
+import com.example.ai.GeminiKeyTestResult
 import com.example.auth.LocalAuthManager
 import com.example.data.LocalTherapyStore
 import com.example.firebase.AppCheckApplyResult
@@ -18,6 +26,7 @@ import com.example.model.TherapySession
 import com.example.model.ToolCategory
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -40,6 +49,7 @@ class SocraticaUpdateTest {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("socratica_local_auth", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("socratica_appcheck_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("socratica_ai_connection_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         AppCheckManager.resetForTesting()
         context.filesDir.listFiles()?.forEach { file ->
             if (file.name.startsWith("socratica_local_")) file.delete()
@@ -411,5 +421,297 @@ class SocraticaUpdateTest {
         )
         assertTrue(directElenaWithManipulation.isDirectElenaSession)
         assertTrue(directElenaWithManipulation.isManipulationFocusSession)
+    }
+
+    @Test
+    fun `gemini api key manager validates sanitizes masks persists and switches backend mode`() {
+        val fakeKey = "AIzaSyFAKE_TEST_KEY_1234567890abcd"
+        assertEquals(fakeKey, GeminiApiKeyManager.sanitizeApiKey("  \"$fakeKey\"\n "))
+        assertEquals(fakeKey, GeminiApiKeyManager.sanitizeApiKey("'$fakeKey'"))
+        assertTrue(GeminiApiKeyManager.isLikelyValidApiKey(fakeKey))
+        assertFalse(GeminiApiKeyManager.isLikelyValidApiKey("short"))
+        assertFalse(GeminiApiKeyManager.isLikelyValidApiKey("has spaces inside key 123456"))
+        assertEquals("AIzaSy…abcd", GeminiApiKeyManager.maskApiKey(fakeKey))
+        assertNull(GeminiApiKeyManager.maskApiKey("  "))
+
+        assertEquals(AiBackendMode.FIREBASE_AI, GeminiApiKeyManager.getBackendMode(context))
+        assertFalse(GeminiApiKeyManager.isDirectModeActive(context))
+        assertNull(GeminiApiKeyManager.getActiveApiKey(context))
+
+        val savedRes = GeminiApiKeyManager.saveApiKey(context, "  \"$fakeKey\" ")
+        assertTrue(savedRes is GeminiApiKeySaveResult.Saved)
+        assertEquals(AiBackendMode.DIRECT_GEMINI, GeminiApiKeyManager.getBackendMode(context))
+        assertEquals(fakeKey, GeminiApiKeyManager.getActiveApiKey(context))
+        assertTrue(GeminiApiKeyManager.isDirectModeActive(context))
+
+        val invalidRes = GeminiApiKeyManager.saveApiKey(context, "too-short")
+        assertTrue(invalidRes is GeminiApiKeySaveResult.InvalidInput)
+        assertEquals(fakeKey, GeminiApiKeyManager.getSavedApiKey(context))
+
+        GeminiApiKeyManager.setBackendMode(context, AiBackendMode.FIREBASE_AI)
+        assertEquals(AiBackendMode.FIREBASE_AI, GeminiApiKeyManager.getBackendMode(context))
+        assertNull(GeminiApiKeyManager.getActiveApiKey(context))
+
+        GeminiApiKeyManager.setBackendMode(context, AiBackendMode.DIRECT_GEMINI)
+        assertEquals(fakeKey, GeminiApiKeyManager.getActiveApiKey(context))
+
+        GeminiApiKeyManager.clearApiKey(context)
+        assertNull(GeminiApiKeyManager.getSavedApiKey(context))
+        assertEquals(AiBackendMode.FIREBASE_AI, GeminiApiKeyManager.getBackendMode(context))
+        assertFalse(GeminiApiKeyManager.isDirectModeActive(context))
+    }
+
+    @Test
+    fun `direct gemini client builds valid schema request extracts non thought json and falls back on 429 or 404`() = runTest {
+        val fakeKey = "AIzaSyFAKE_TEST_KEY_1234567890abcd"
+        val defaultClient = DirectGeminiClient()
+
+        val reqBody = defaultClient.buildGenerateContentRequestBody(
+            systemInstruction = "Sistema de prueba",
+            userPrompt = "Mensaje de prueba",
+            responseSchema = DirectGeminiClient.buildSocraticResponseSchema(),
+            thinkingLevel = DirectGeminiClient.PRIMARY_THINKING_LEVEL
+        )
+        val reqJson = JSONObject(reqBody)
+        assertEquals(
+            "Sistema de prueba",
+            reqJson.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(0).getString("text")
+        )
+        assertEquals(
+            "Mensaje de prueba",
+            reqJson.getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text")
+        )
+        val genCfg = reqJson.getJSONObject("generationConfig")
+        assertEquals("application/json", genCfg.getString("responseMimeType"))
+        assertEquals(8192, genCfg.getInt("maxOutputTokens"))
+        assertEquals("LOW", genCfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        val props = genCfg.getJSONObject("responseSchema").getJSONObject("properties")
+        assertTrue(props.has("nextStage"))
+        assertTrue(props.has("assistantMessage"))
+        assertTrue(props.has("detectedManipulations"))
+        assertEquals(18, props.length())
+        assertEquals(17, DirectGeminiClient.buildFreudResponseSchema().getJSONObject("properties").length())
+
+        val rawResponse = JSONObject()
+            .put(
+                "candidates",
+                org.json.JSONArray().put(
+                    JSONObject().put(
+                        "content",
+                        JSONObject().put(
+                            "parts",
+                            org.json.JSONArray()
+                                .put(JSONObject().put("thought", true).put("text", "razonamiento interno"))
+                                .put(JSONObject().put("text", "```json\n{\"ok\":true}\n```"))
+                        )
+                    )
+                )
+            ).toString()
+        assertEquals("{\"ok\":true}", defaultClient.extractTextFromResponse(rawResponse))
+
+        // Fallback on HTTP 429 and verify thinking level switches from LOW -> MINIMAL
+        val calls429 = mutableListOf<Pair<String, String>>()
+        val fallback429Client = DirectGeminiClient { url, apiKey, body, _ ->
+            assertEquals(fakeKey, apiKey)
+            calls429.add(url to body)
+            if (calls429.size == 1) {
+                GeminiHttpResponse(429, """{"error":{"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded"}}""")
+            } else {
+                GeminiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"parts":[{"text":"{\"assistantMessage\":\"ok429\"}"}]}}]}"""
+                )
+            }
+        }
+        val out429 = fallback429Client.generateStructuredJson(
+            apiKey = fakeKey,
+            systemInstruction = "sys",
+            userPrompt = "usr",
+            responseSchema = DirectGeminiClient.buildSocraticResponseSchema()
+        )
+        assertEquals("""{"assistantMessage":"ok429"}""", out429)
+        assertEquals(2, calls429.size)
+        assertTrue(calls429[0].first.contains("gemini-3.8-flash"))
+        assertEquals(
+            "LOW",
+            JSONObject(calls429[0].second).getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel")
+        )
+        assertTrue(calls429[1].first.contains("gemini-3.5-flash-lite"))
+        assertEquals(
+            "MINIMAL",
+            JSONObject(calls429[1].second).getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel")
+        )
+
+        // Fallback on HTTP 404
+        val calls404 = mutableListOf<String>()
+        val fallback404Client = DirectGeminiClient { url, _, _, _ ->
+            calls404.add(url)
+            if (calls404.size == 1) {
+                GeminiHttpResponse(404, """{"error":{"status":"NOT_FOUND","message":"model not found"}}""")
+            } else {
+                GeminiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"parts":[{"text":"{\"assistantMessage\":\"ok404\"}"}]}}]}"""
+                )
+            }
+        }
+        val out404 = fallback404Client.generateStructuredJson(
+            apiKey = fakeKey,
+            systemInstruction = "sys",
+            userPrompt = "usr",
+            responseSchema = DirectGeminiClient.buildSocraticResponseSchema()
+        )
+        assertEquals("""{"assistantMessage":"ok404"}""", out404)
+        assertEquals(2, calls404.size)
+
+        // No fallback on HTTP 400 API_KEY_INVALID
+        var invalidKeyCalls = 0
+        val badKeyClient = DirectGeminiClient { _, _, _, _ ->
+            invalidKeyCalls++
+            GeminiHttpResponse(400, """{"error":{"status":"INVALID_ARGUMENT","message":"API_KEY_INVALID: API key not valid."}}""")
+        }
+        var caughtAuthError: GeminiApiException? = null
+        try {
+            badKeyClient.generateStructuredJson(
+                apiKey = fakeKey,
+                systemInstruction = "sys",
+                userPrompt = "usr",
+                responseSchema = DirectGeminiClient.buildSocraticResponseSchema()
+            )
+        } catch (e: GeminiApiException) {
+            caughtAuthError = e
+        }
+        assertNotNull(caughtAuthError)
+        assertTrue(caughtAuthError!!.isAuthOrKeyError)
+        assertEquals(1, invalidKeyCalls)
+
+        // verifyApiKeyLive Success and Failure
+        val okVerifyClient = DirectGeminiClient { _, _, _, _ ->
+            GeminiHttpResponse(200, """{"candidates":[{"content":{"parts":[{"text":"OK"}]}}]}""")
+        }
+        val okVerify = okVerifyClient.verifyApiKeyLive(fakeKey)
+        assertTrue(okVerify is GeminiKeyTestResult.Success)
+        assertEquals(DirectGeminiClient.PRIMARY_MODEL, (okVerify as GeminiKeyTestResult.Success).modelUsed)
+
+        val failVerify = badKeyClient.verifyApiKeyLive(fakeKey)
+        assertTrue(failVerify is GeminiKeyTestResult.Failure)
+    }
+
+    @Test
+    fun `clinical ai engine uses direct gemini client when local api key is configured`() = runTest {
+        val fakeKey = "AIzaSyFAKE_TEST_KEY_1234567890abcd"
+        GeminiApiKeyManager.saveApiKey(context, fakeKey)
+
+        var callCount = 0
+        val fakeClient = DirectGeminiClient { url, apiKey, _, _ ->
+            callCount++
+            assertEquals(fakeKey, apiKey)
+            assertTrue(url.contains("gemini-3.8-flash"))
+            val jsonPayload = if (callCount == 1) {
+                JSONObject()
+                    .put("nextStage", "INTAKE_THOUGHT")
+                    .put("isCompleted", false)
+                    .put("sessionTitle", "Límite en el trabajo")
+                    .put("assistantMessage", "¿Qué pensamiento cruzó por tu mente cuando te pidió eso?")
+                    .put("triggerEvent", "")
+                    .put("automaticThought", "Si digo no se va a enojar")
+                    .put("primaryEmotion", "Culpa")
+                    .put("initialIntensity", 75)
+                    .put("evidenceSummary", "")
+                    .put("utilitySummary", "")
+                    .put("worstCaseSummary", "")
+                    .put("userConclusion", "")
+                    .put("finalEmotion", "")
+                    .put("finalIntensity", 0)
+                    .put("concreteAction", "")
+                    .put("detectedManipulations", org.json.JSONArray().put("Culpa/FOG: insiste en favor previo"))
+                    .put("recommendedToolCategory", "MANIPULATION")
+                    .put("practicalToolTip", "Usa No-JADE")
+                    .toString()
+            } else {
+                JSONObject()
+                    .put("nextStage", "FREUD_EXPLORE")
+                    .put("isCompleted", false)
+                    .put("sessionTitle", "Resistencia al límite")
+                    .put("activeActor", "FREUD")
+                    .put("handoverNow", false)
+                    .put("freudFarewellMessage", "")
+                    .put("assistantMessage", "Observo cómo intelectualiza para evitar decir que no.")
+                    .put("detectedPatterns", org.json.JSONArray().put("Repetición: cede para evitar conflicto"))
+                    .put("defenseMechanisms", org.json.JSONArray().put("Intelectualización: analiza sin actuar"))
+                    .put("resistances", org.json.JSONArray().put("Postergar el límite"))
+                    .put("detectedManipulations", org.json.JSONArray().put("DARVO: te invierte la culpa"))
+                    .put("overanalysisCount", 1)
+                    .put("impulseType", "NONE")
+                    .put("regulationTechnique", "Pausa de 24 h")
+                    .put("practicalTools", org.json.JSONArray().put("Disco rayado"))
+                    .put("recommendedToolCategory", "MANIPULATION")
+                    .put("concreteAction", "")
+                    .toString()
+            }
+            GeminiHttpResponse(
+                200,
+                JSONObject()
+                    .put(
+                        "candidates",
+                        org.json.JSONArray().put(
+                            JSONObject().put(
+                                "content",
+                                JSONObject().put(
+                                    "parts",
+                                    org.json.JSONArray().put(JSONObject().put("text", "```json\n$jsonPayload\n```"))
+                                )
+                            )
+                        )
+                    ).toString()
+            )
+        }
+
+        val engine = ClinicalAiEngine(appContext = context, directClient = fakeClient)
+
+        val socraticSession = TherapySession(
+            mode = SessionMode.SOCRATIC_CBT.name,
+            title = "Sesión socrática",
+            stage = SessionStage.INTAKE_EVENT.name,
+            activeActor = TherapistActor.SOCRATIC_CBT.name,
+            triggerEvent = "Me pidió cubrir otro turno sin aviso",
+            detectedPatterns = TherapySession.packSocraticManipulations(listOf("Falsa urgencia: exigió respuesta inmediata"))
+        )
+        val socraticRes = engine.generateSocraticTurn(
+            session = socraticSession,
+            history = emptyList(),
+            userInput = "Me sentí culpable y dije que sí"
+        )
+        assertEquals("INTAKE_THOUGHT", socraticRes.nextStage)
+        assertEquals("Límite en el trabajo", socraticRes.sessionTitle)
+        assertEquals("Me pidió cubrir otro turno sin aviso", socraticRes.triggerEvent)
+        assertEquals("MANIPULATION", socraticRes.recommendedToolCategory)
+        assertEquals(2, socraticRes.detectedManipulations.size)
+        assertTrue(socraticRes.detectedManipulations.any { it.contains("Falsa urgencia") })
+        assertTrue(socraticRes.detectedManipulations.any { it.contains("Culpa/FOG") })
+
+        val freudSession = TherapySession(
+            mode = SessionMode.FREUD_DIVAN.name,
+            title = "Diván de Freud",
+            stage = SessionStage.FREUD_EXPLORE.name,
+            activeActor = TherapistActor.FREUD.name,
+            detectedPatterns = TherapySession.packFreudObservations(
+                patterns = listOf("Sueño recurrente"),
+                defenses = listOf("Racionalización: minimiza el enojo"),
+                resistances = listOf("Cambiar de tema"),
+                manipulations = emptyList()
+            )
+        )
+        val freudRes = engine.generateFreudTurn(
+            session = freudSession,
+            history = emptyList(),
+            userInput = "Siempre lo justifico cuando se enoja"
+        )
+        assertEquals("FREUD", freudRes.activeActor)
+        assertEquals(2, freudRes.defenseMechanisms.size)
+        assertEquals(2, freudRes.resistances.size)
+        assertEquals(listOf("DARVO: te invierte la culpa"), freudRes.detectedManipulations)
+        assertEquals(1, freudRes.overanalysisCount)
+        assertEquals(2, callCount)
     }
 }

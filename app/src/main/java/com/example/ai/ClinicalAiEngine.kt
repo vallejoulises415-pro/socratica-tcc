@@ -1,5 +1,6 @@
 package com.example.ai
 
+import android.content.Context
 import android.util.Log
 import com.example.model.ChatMessage
 import com.example.model.FreudAiResult
@@ -30,12 +31,12 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "ClinicalAiEngine"
-private const val PRIMARY_MODEL = "gemini-4-hydrogen"
-private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+private const val PRIMARY_MODEL = PRIMARY_GEMINI_MODEL
+private const val FALLBACK_MODEL = FALLBACK_GEMINI_MODEL
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:404|429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "unavailable",
@@ -46,14 +47,17 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "quota",
     "rate limit",
     "too many requests",
-    "deadline exceeded"
+    "deadline exceeded",
+    "not found",
+    "not supported"
 )
 
-class ClinicalAiEngine {
+class ClinicalAiEngine(
+    private val appContext: Context? = null,
+    private val directClient: DirectGeminiClient = DirectGeminiClient()
+) {
 
-    private val socraticSystemInstruction: Content = content {
-        text(
-            """
+    private val socraticSystemPromptText: String = """
 Eres un psicoterapeuta experto en Terapia Cognitivo-Conductual (TCC) especializado en DIÁLOGO SOCRÁTICO PROFUNDO.
 Idioma: Español natural, cálido, agudo, respetuoso y clínico.
 
@@ -81,12 +85,12 @@ SECUENCIA ESTRICTA DE ETAPAS (`nextStage`):
 SIEMPRE preserva los campos previos del registro ya completados (no los borres ni los vacíes si ya tienen contenido) y conserva `detectedManipulations` previos agregando solo hallazgos nuevos.
 Mantén `assistantMessage` incisivo, empático y enfocado (máx. ~175 palabras).
             """.trimIndent()
-        )
+
+    private val socraticSystemInstruction: Content = content {
+        text(socraticSystemPromptText)
     }
 
-    private val freudSystemInstruction: Content = content {
-        text(
-            """
+    private val freudSystemPromptText: String = """
 Eres un motor clínico de dos personajes en una misma consulta en español:
 
 PERSONAJE 1 — Sigmund Freud (`activeActor = "FREUD"`):
@@ -121,7 +125,9 @@ SIEMPRE conserva `detectedPatterns`, `defenseMechanisms`, `resistances` y `detec
 Mantén `assistantMessage` enfocado y sustancial (máx. ~185 palabras).
 Si el usuario muestra crisis aguda o riesgo de autolesión, prioriza seguridad inmediata y líneas de ayuda.
             """.trimIndent()
-        )
+
+    private val freudSystemInstruction: Content = content {
+        text(freudSystemPromptText)
     }
 
     private val socraticSchema: Schema = Schema.obj(
@@ -225,7 +231,7 @@ Si el usuario muestra crisis aguda o riesgo de autolesión, prioriza seguridad i
         generationConfig = generationConfig {
             responseMimeType = "application/json"
             responseSchema = schema
-            maxOutputTokens = 4096
+            maxOutputTokens = 8192
             thinkingConfig = thinkingConfig {
                 thinkingLevel = level
             }
@@ -325,22 +331,33 @@ $userInput
 Responde únicamente con el JSON siguiendo el esquema.
         """.trimIndent()
 
-        val jsonText = runWithFallback(primarySocraticModel, fallbackSocraticModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
+        val directApiKey = appContext?.let { GeminiApiKeyManager.getActiveApiKey(it) }
+        val jsonText = if (directApiKey != null) {
+            directClient.generateStructuredJson(
+                apiKey = directApiKey,
+                systemInstruction = socraticSystemPromptText,
+                userPrompt = prompt,
+                responseSchema = DirectGeminiClient.buildSocraticResponseSchema()
+            )
+        } else {
+            runWithFallback(primarySocraticModel, fallbackSocraticModel) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                    }
                 }
+                buffer.toString()
             }
-            buffer.toString()
         }
 
-        if (jsonText.isBlank()) {
+        val cleanedJson = DirectGeminiClient.stripCodeFences(jsonText)
+        if (cleanedJson.isBlank()) {
             throw IllegalStateException("El asistente no devolvió contenido. Intenta de nuevo.")
         }
 
-        val json = JSONObject(jsonText)
+        val json = JSONObject(cleanedJson)
         val rawStage = json.optString("nextStage", session.stage)
         val validStage = SessionStage.entries.firstOrNull {
             it.name == rawStage && it != SessionStage.FREUD_EXPLORE &&
@@ -424,22 +441,33 @@ $userInput
 Responde únicamente con el JSON siguiendo el esquema.
         """.trimIndent()
 
-        val jsonText = runWithFallback(primaryFreudModel, fallbackFreudModel) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
+        val directApiKey = appContext?.let { GeminiApiKeyManager.getActiveApiKey(it) }
+        val jsonText = if (directApiKey != null) {
+            directClient.generateStructuredJson(
+                apiKey = directApiKey,
+                systemInstruction = freudSystemPromptText,
+                userPrompt = prompt,
+                responseSchema = DirectGeminiClient.buildFreudResponseSchema()
+            )
+        } else {
+            runWithFallback(primaryFreudModel, fallbackFreudModel) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                    }
                 }
+                buffer.toString()
             }
-            buffer.toString()
         }
 
-        if (jsonText.isBlank()) {
+        val cleanedJson = DirectGeminiClient.stripCodeFences(jsonText)
+        if (cleanedJson.isBlank()) {
             throw IllegalStateException("El asistente no devolvió contenido. Intenta de nuevo.")
         }
 
-        val json = JSONObject(jsonText)
+        val json = JSONObject(cleanedJson)
         val rawStage = json.optString("nextStage", session.stage)
         val validStage = listOf("FREUD_EXPLORE", "TCC_IMPULSE_ASSESS", "TCC_REGULATION", "COMPLETED")
             .firstOrNull { it == rawStage } ?: session.stage

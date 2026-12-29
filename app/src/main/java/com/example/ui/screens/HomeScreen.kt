@@ -67,7 +67,8 @@ fun HomeScreen(
     onOpenActionsTab: () -> Unit,
     onOpenAppCheckSettings: () -> Unit = {},
     onSignOut: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isAiReadyLocally: Boolean = true
 ) {
     val personaColors = LocalPersonaColors.current
     val firstName = userDisplayName?.trim()?.substringBefore(" ")?.takeIf { it.isNotBlank() }
@@ -148,6 +149,55 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(14.dp)
                         )
+                    }
+                }
+            }
+
+            // Local Gemini setup card when neither direct API key nor App Check debug token is set
+            if (!isAiReadyLocally) {
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("local_ai_setup_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(15.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.VpnKey,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Activa Gemini para uso local (1 min)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            Text(
+                                text = "Conecta tu API key gratuita de Google AI Studio para chatear desde este APK sin bloqueos de Firebase App Check.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Button(
+                                onClick = onOpenAppCheckSettings,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Configurar clave de Gemini", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
                     }
                 }
             }
