@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.auth.LocalAuthManager
 import com.example.data.LocalTherapyStore
+import com.example.firebase.AppCheckApplyResult
+import com.example.firebase.AppCheckManager
 import com.example.model.ChatMessage
 import com.example.model.MessageSender
 import com.example.model.PracticalToolsCatalog
@@ -36,6 +38,8 @@ class SocraticaUpdateTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("socratica_local_auth", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("socratica_appcheck_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        AppCheckManager.resetForTesting()
         context.filesDir.listFiles()?.forEach { file ->
             if (file.name.startsWith("socratica_local_")) file.delete()
         }
@@ -231,5 +235,72 @@ class SocraticaUpdateTest {
             assertTrue(tool.scriptExample.isNotBlank())
             assertTrue(tool.chatPracticePrompt.isNotBlank())
         }
+    }
+
+    @Test
+    fun `app check manager sanitizes validates and generates UUID debug tokens`() {
+        assertEquals(
+            "123a4567-b89c-12d3-e456-789012345678",
+            AppCheckManager.sanitizeTokenInput("  \"123a4567-b89c-12d3-e456-789012345678\"\n ")
+        )
+        assertEquals(
+            "123a4567-b89c-12d3-e456-789012345678",
+            AppCheckManager.sanitizeTokenInput("'123a4567-b89c-12d3-e456-789012345678'")
+        )
+        assertTrue(AppCheckManager.isValidDebugTokenUuid("123a4567-b89c-12d3-e456-789012345678"))
+        assertFalse(AppCheckManager.isValidDebugTokenUuid("not-a-valid-uuid"))
+        assertFalse(AppCheckManager.isValidDebugTokenUuid(""))
+
+        val generated = AppCheckManager.generateDebugTokenUuid()
+        assertTrue(AppCheckManager.isValidDebugTokenUuid(generated))
+    }
+
+    @Test
+    fun `app check manager persists token rejects invalid updates without clobbering and clears`() {
+        val validToken = "123a4567-b89c-12d3-e456-789012345678"
+        assertNull(AppCheckManager.getSavedDebugToken(context))
+
+        AppCheckManager.persistCustomDebugToken(context, validToken)
+        assertEquals(validToken, AppCheckManager.getSavedDebugToken(context))
+
+        val invalidResult = AppCheckManager.saveAndApplyDebugToken(context, "bad-token")
+        assertTrue(invalidResult is AppCheckApplyResult.InvalidInput)
+        assertEquals(validToken, AppCheckManager.getSavedDebugToken(context))
+
+        AppCheckManager.removePersistedCustomDebugToken(context)
+        assertNull(AppCheckManager.getSavedDebugToken(context))
+    }
+
+    @Test
+    fun `app check manager detects nested app check errors and exposes console url`() {
+        assertTrue(
+            AppCheckManager.isAppCheckException(
+                IllegalStateException("Firebase App Check token is invalid.")
+            )
+        )
+        assertTrue(
+            AppCheckManager.isAppCheckException(
+                RuntimeException("Wrapper", Exception("Missing X-Firebase-AppCheck header"))
+            )
+        )
+        assertTrue(
+            AppCheckManager.isAppCheckException(
+                RuntimeException("app attestation failed")
+            )
+        )
+        assertFalse(
+            AppCheckManager.isAppCheckException(
+                RuntimeException("Network timeout")
+            )
+        )
+        assertFalse(AppCheckManager.isAppCheckException(null))
+
+        val status = AppCheckManager.getStatus(context)
+        assertEquals("gen-lang-client-0856548220", status.projectId)
+        assertEquals("1:94113548801:android:6c75a376c1968ced994e00", status.appId)
+        assertEquals(
+            "https://console.firebase.google.com/project/gen-lang-client-0856548220/appcheck/apps?selectedAppId=1:94113548801:android:6c75a376c1968ced994e00",
+            status.consoleUrl
+        )
     }
 }

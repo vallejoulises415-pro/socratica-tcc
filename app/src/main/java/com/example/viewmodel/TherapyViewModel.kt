@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.ClinicalAiEngine
 import com.example.data.TherapyRepository
+import com.example.firebase.AppCheckManager
 import com.example.model.ChatMessage
 import com.example.model.MessageSender
 import com.example.model.SessionMode
@@ -46,7 +47,11 @@ sealed interface SessionsUiState {
 sealed interface ChatSendState {
     data object Idle : ChatSendState
     data class Thinking(val actorName: String) : ChatSendState
-    data class Error(val message: String, val failedUserText: String) : ChatSendState
+    data class Error(
+        val message: String,
+        val failedUserText: String,
+        val isAppCheckError: Boolean = false
+    ) : ChatSendState
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -226,9 +231,16 @@ class TherapyViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI turn failed", e)
+                val appCheckFailure = AppCheckManager.isAppCheckException(e)
+                val message = if (appCheckFailure) {
+                    "Firebase rechazó la verificación App Check (app instalada fuera de Play Store). Configura tu token de depuración de Firebase para activar la IA."
+                } else {
+                    e.localizedMessage ?: "Error al generar la respuesta terapéutica."
+                }
                 _chatSendState.value = ChatSendState.Error(
-                    e.localizedMessage ?: "Error al generar la respuesta terapéutica.",
-                    failedUserText = text
+                    message = message,
+                    failedUserText = text,
+                    isAppCheckError = appCheckFailure
                 )
             }
         }

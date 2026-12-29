@@ -53,6 +53,7 @@ import com.example.auth.LocalAuthManager
 import com.example.auth.signOutUser
 import com.example.data.TherapyRepository
 import com.example.firebase.configureAppCheck
+import com.example.ui.components.AppCheckConfigSheet
 import com.example.ui.screens.ActionsScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatSessionScreen
@@ -165,6 +166,7 @@ private fun AuthenticatedWorkspace(
     val isCreating by vm.isCreatingSession.collectAsStateWithLifecycle()
     val transientBanner by vm.transientBanner.collectAsStateWithLifecycle()
     val recommendedToolCategory by vm.recommendedToolCategory.collectAsStateWithLifecycle()
+    var showAppCheckSheet by remember { mutableStateOf(false) }
 
     if (activeSessionId != null) {
         ChatSessionScreen(
@@ -261,6 +263,7 @@ private fun AuthenticatedWorkspace(
                                 onResumeSession = { vm.openSession(it) },
                                 onToggleActionDone = { id, done -> vm.toggleActionDone(id, done) },
                                 onOpenActionsTab = { vm.selectTab(AppTab.ACTIONS) },
+                                onOpenAppCheckSettings = { showAppCheckSheet = true },
                                 onSignOut = {
                                     if (user.authMode == AuthProviderMode.GOOGLE) {
                                         signOutUser(credentialManager, scope)
@@ -296,5 +299,11 @@ private fun AuthenticatedWorkspace(
                 }
             }
         }
+    }
+
+    if (showAppCheckSheet) {
+        AppCheckConfigSheet(
+            onDismiss = { showAppCheckSheet = false }
+        )
     }
 }

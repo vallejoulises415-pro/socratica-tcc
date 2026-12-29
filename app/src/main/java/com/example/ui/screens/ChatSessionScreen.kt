@@ -83,6 +83,7 @@ import com.example.model.SessionStatus
 import com.example.model.TherapistActor
 import com.example.model.TherapySession
 import com.example.model.ToolCategory
+import com.example.ui.components.AppCheckConfigSheet
 import com.example.ui.components.PersonaAvatar
 import com.example.ui.components.PracticalToolsBottomSheet
 import com.example.ui.components.RecordBottomSheet
@@ -108,6 +109,7 @@ fun ChatSessionScreen(
     var inputText by rememberSaveable { mutableStateOf("") }
     var showRecordSheet by remember { mutableStateOf(false) }
     var showToolsSheet by remember { mutableStateOf(false) }
+    var showAppCheckSheet by remember { mutableStateOf(false) }
     var toolsInitialCategory by remember { mutableStateOf(ToolCategory.BOUNDARIES) }
     var intensitySliderValue by remember { mutableFloatStateOf(70f) }
 
@@ -413,24 +415,42 @@ fun ChatSessionScreen(
                     color = MaterialTheme.colorScheme.errorContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = err.message,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.weight(1f)
+                            color = MaterialTheme.colorScheme.error
                         )
-                        TextButton(
-                            onClick = onRetryFailed,
-                            modifier = Modifier.testTag("retry_send_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(stringResource(R.string.retry))
-                        }
-                        TextButton(onClick = onDismissError) {
-                            Text("OK")
+                            if (err.isAppCheckError) {
+                                Button(
+                                    onClick = { showAppCheckSheet = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("open_app_check_from_error_button")
+                                ) {
+                                    Text("Configurar App Check", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            TextButton(
+                                onClick = onRetryFailed,
+                                modifier = Modifier.testTag("retry_send_button")
+                            ) {
+                                Text(stringResource(R.string.retry))
+                            }
+                            TextButton(onClick = onDismissError) {
+                                Text("OK")
+                            }
                         }
                     }
                 }
@@ -646,6 +666,16 @@ fun ChatSessionScreen(
             onUseInChat = { prompt ->
                 showToolsSheet = false
                 onSendMessage(prompt)
+            }
+        )
+    }
+
+    if (showAppCheckSheet) {
+        AppCheckConfigSheet(
+            onDismiss = { showAppCheckSheet = false },
+            onVerifiedAndReady = {
+                showAppCheckSheet = false
+                onRetryFailed()
             }
         )
     }
