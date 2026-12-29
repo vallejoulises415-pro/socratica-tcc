@@ -432,7 +432,7 @@ Responde únicamente con el JSON siguiendo el esquema.
         )
 
         val toolsArray = json.optJSONArray("practicalTools")
-        val practicalTools = buildList {
+        val practicalTools = buildList<String> {
             if (toolsArray != null) {
                 for (i in 0 until toolsArray.length()) {
                     val item = toolsArray.optString(i).trim().take(160)
