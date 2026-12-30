@@ -25,6 +25,7 @@ import com.example.model.TherapistActor
 import com.example.model.TherapySession
 import com.example.model.ToolCategory
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -462,7 +463,7 @@ class SocraticaUpdateTest {
     }
 
     @Test
-    fun `direct gemini client builds valid schema request extracts non thought json and falls back on 429 or 404`() = runTest {
+    fun `direct gemini client builds valid schema request extracts non thought json and falls back on 429 or 404`() = runBlocking {
         val fakeKey = "AIzaSyFAKE_TEST_KEY_1234567890abcd"
         val defaultClient = DirectGeminiClient()
 
@@ -598,7 +599,7 @@ class SocraticaUpdateTest {
     }
 
     @Test
-    fun `clinical ai engine uses direct gemini client when local api key is configured`() = runTest {
+    fun `clinical ai engine uses direct gemini client when local api key is configured`() = runBlocking {
         val fakeKey = "AIzaSyFAKE_TEST_KEY_1234567890abcd"
         GeminiApiKeyManager.saveApiKey(context, fakeKey)
 
