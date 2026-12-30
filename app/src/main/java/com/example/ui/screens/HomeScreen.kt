@@ -68,7 +68,8 @@ fun HomeScreen(
     onOpenAppCheckSettings: () -> Unit = {},
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
-    isAiReadyLocally: Boolean = true
+    isAiReadyLocally: Boolean = true,
+    isUsingDirectGemini: Boolean = isAiReadyLocally
 ) {
     val personaColors = LocalPersonaColors.current
     val firstName = userDisplayName?.trim()?.substringBefore(" ")?.takeIf { it.isNotBlank() }
@@ -153,16 +154,17 @@ fun HomeScreen(
                 }
             }
 
-            // Local Gemini setup card when neither direct API key nor App Check debug token is set
-            if (!isAiReadyLocally) {
+            // Setup or upgrade banner to encourage Direct Gemini API over legacy Firebase AI
+            if (!isUsingDirectGemini) {
                 item {
+                    val isUpgrade = isAiReadyLocally
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
                         shape = RoundedCornerShape(18.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("local_ai_setup_card")
+                            .testTag(if (isUpgrade) "upgrade_direct_gemini_card" else "local_ai_setup_card")
                     ) {
                         Column(
                             modifier = Modifier.padding(15.dp),
@@ -179,13 +181,21 @@ fun HomeScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Activa Gemini para uso local (1 min)",
+                                    text = if (isUpgrade) {
+                                        "Usando Firebase AI · Cambia a Gemini directo"
+                                    } else {
+                                        "Activa Gemini para uso local (1 min)"
+                                    },
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
                             Text(
-                                text = "Conecta tu API key gratuita de Google AI Studio para chatear desde este APK sin bloqueos de Firebase App Check.",
+                                text = if (isUpgrade) {
+                                    "Para evitar errores inesperados de Firebase en uso local, conecta tu API key gratuita de Google AI Studio (1 min)."
+                                } else {
+                                    "Conecta tu API key gratuita de Google AI Studio para chatear desde este APK sin bloqueos de Firebase App Check."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
@@ -195,7 +205,10 @@ fun HomeScreen(
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Configurar clave de Gemini", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = if (isUpgrade) "Activar Gemini directo" else "Configurar clave de Gemini",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
                             }
                         }
                     }

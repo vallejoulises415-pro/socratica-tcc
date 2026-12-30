@@ -9,8 +9,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
@@ -221,12 +223,15 @@ class DirectGeminiClient(
             maxOutputTokens = MAX_OUTPUT_TOKENS
         )
         try {
-            return executeModelCall(
+            val primaryText = executeModelCall(
                 model = PRIMARY_MODEL,
                 apiKey = apiKey,
                 requestBody = primaryBody,
                 timeoutMs = PRIMARY_TIMEOUT_MS
             )
+            // Validate JSON before returning so truncated/malformed primary output triggers fallback.
+            JSONObject(primaryText)
+            return primaryText
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(DIRECT_GEMINI_TAG, "Primary model $PRIMARY_MODEL timed out; falling back to $FALLBACK_MODEL")
@@ -238,6 +243,12 @@ class DirectGeminiClient(
                 DIRECT_GEMINI_TAG,
                 "Primary model $PRIMARY_MODEL hit retryable/fallback error (HTTP ${e.httpCode}); falling back to $FALLBACK_MODEL"
             )
+        } catch (e: IOException) {
+            Log.w(DIRECT_GEMINI_TAG, "Primary model $PRIMARY_MODEL hit IOException; falling back to $FALLBACK_MODEL", e)
+        } catch (e: JSONException) {
+            Log.w(DIRECT_GEMINI_TAG, "Primary model $PRIMARY_MODEL returned malformed JSON; falling back to $FALLBACK_MODEL", e)
+        } catch (e: IllegalStateException) {
+            Log.w(DIRECT_GEMINI_TAG, "Primary model $PRIMARY_MODEL returned empty/blocked output; falling back to $FALLBACK_MODEL", e)
         }
 
         val fallbackBody = buildGenerateContentRequestBody(
@@ -247,12 +258,14 @@ class DirectGeminiClient(
             thinkingLevel = FALLBACK_THINKING_LEVEL,
             maxOutputTokens = MAX_OUTPUT_TOKENS
         )
-        return executeModelCall(
+        val fallbackText = executeModelCall(
             model = FALLBACK_MODEL,
             apiKey = apiKey,
             requestBody = fallbackBody,
             timeoutMs = FALLBACK_TIMEOUT_MS
         )
+        JSONObject(fallbackText)
+        return fallbackText
     }
 
     suspend fun verifyApiKeyLive(rawApiKey: String): GeminiKeyTestResult {
@@ -342,8 +355,8 @@ class DirectGeminiClient(
         // gemini-3.8-flash rejects MINIMAL thinking level with HTTP 400; use LOW on primary.
         const val PRIMARY_THINKING_LEVEL = "LOW"
         const val FALLBACK_THINKING_LEVEL = "MINIMAL"
-        const val PRIMARY_TIMEOUT_MS = 25_000L
-        const val FALLBACK_TIMEOUT_MS = 35_000L
+        const val PRIMARY_TIMEOUT_MS = 35_000L
+        const val FALLBACK_TIMEOUT_MS = 45_000L
         const val VERIFY_TIMEOUT_MS = 15_000L
         const val MAX_OUTPUT_TOKENS = 8192
         private const val VERIFY_MAX_OUTPUT_TOKENS = 256

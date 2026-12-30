@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.ai.AiBackendMode
+import com.example.ai.AiErrorFormatter
 import com.example.ai.ClinicalAiEngine
 import com.example.ai.DirectGeminiClient
 import com.example.ai.GeminiApiException
@@ -27,7 +28,9 @@ import com.example.model.ToolCategory
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.json.JSONException
 import org.json.JSONObject
+import java.net.SocketTimeoutException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -714,5 +717,97 @@ class SocraticaUpdateTest {
         assertEquals(listOf("DARVO: te invierte la culpa"), freudRes.detectedManipulations)
         assertEquals(1, freudRes.overanalysisCount)
         assertEquals(2, callCount)
+    }
+
+    @Test
+    fun `direct gemini client falls back on IOException and malformed json from primary model`() = runBlocking {
+        val fakeKey = "AIzaSyFAKE_TEST_KEY_1234567890abcd"
+
+        // Case 1: SocketTimeoutException on primary -> falls back to secondary
+        val ioCalls = mutableListOf<String>()
+        val ioFallbackClient = DirectGeminiClient { url, _, _, _ ->
+            ioCalls.add(url)
+            if (ioCalls.size == 1) {
+                throw SocketTimeoutException("Read timed out")
+            }
+            GeminiHttpResponse(
+                200,
+                """{"candidates":[{"content":{"parts":[{"text":"{\"assistantMessage\":\"recuperado-io\"}"}]}}]}"""
+            )
+        }
+        val ioOut = ioFallbackClient.generateStructuredJson(
+            apiKey = fakeKey,
+            systemInstruction = "sys",
+            userPrompt = "usr",
+            responseSchema = DirectGeminiClient.buildSocraticResponseSchema()
+        )
+        assertEquals("""{"assistantMessage":"recuperado-io"}""", ioOut)
+        assertEquals(2, ioCalls.size)
+        assertTrue(ioCalls[0].contains("gemini-3.8-flash"))
+        assertTrue(ioCalls[1].contains("gemini-3.5-flash-lite"))
+
+        // Case 2: Truncated/malformed JSON on primary -> falls back to secondary
+        val jsonCalls = mutableListOf<String>()
+        val jsonFallbackClient = DirectGeminiClient { url, _, _, _ ->
+            jsonCalls.add(url)
+            if (jsonCalls.size == 1) {
+                GeminiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"parts":[{"text":"{\"assistantMessage\":"}]}}]}"""
+                )
+            } else {
+                GeminiHttpResponse(
+                    200,
+                    """{"candidates":[{"content":{"parts":[{"text":"{\"assistantMessage\":\"recuperado-json\"}"}]}}]}"""
+                )
+            }
+        }
+        val jsonOut = jsonFallbackClient.generateStructuredJson(
+            apiKey = fakeKey,
+            systemInstruction = "sys",
+            userPrompt = "usr",
+            responseSchema = DirectGeminiClient.buildSocraticResponseSchema()
+        )
+        assertEquals("""{"assistantMessage":"recuperado-json"}""", jsonOut)
+        assertEquals(2, jsonCalls.size)
+        assertTrue(jsonCalls[0].contains("gemini-3.8-flash"))
+        assertTrue(jsonCalls[1].contains("gemini-3.5-flash-lite"))
+    }
+
+    @Test
+    fun `ai error formatter unwraps firebase unknown exception and timeout into actionable spanish guidance`() {
+        val timeoutWrapped = RuntimeException("Something unexpected happened.", SocketTimeoutException("timeout"))
+        val timeoutFormatted = AiErrorFormatter.format(timeoutWrapped, isDirectGeminiMode = false)
+        assertFalse(timeoutFormatted.message.contains("Something unexpected happened."))
+        assertTrue(timeoutFormatted.needsAiConfig)
+        assertFalse(timeoutFormatted.isAppCheckError)
+
+        val streamClosedWrapped = RuntimeException("Something unexpected happened.", IllegalStateException("stream closed"))
+        val streamClosedFormatted = AiErrorFormatter.format(streamClosedWrapped, isDirectGeminiMode = false)
+        assertTrue(streamClosedFormatted.message.contains("stream closed"))
+        assertTrue(streamClosedFormatted.needsAiConfig)
+        assertFalse(streamClosedFormatted.isAppCheckError)
+
+        val plainUnexpected = RuntimeException("Something unexpected happened.")
+        val plainFormatted = AiErrorFormatter.format(plainUnexpected, isDirectGeminiMode = false)
+        assertFalse(plainFormatted.message.contains("Something unexpected happened."))
+        assertTrue(plainFormatted.needsAiConfig)
+        assertFalse(plainFormatted.isAppCheckError)
+
+        val invalidKeyEx = GeminiApiException(
+            httpCode = 400,
+            apiStatus = "INVALID_ARGUMENT",
+            userMessage = "Tu API key fue rechazada.",
+            isAuthOrKeyError = true,
+            isRetryableOrFallback = false
+        )
+        val keyFormatted = AiErrorFormatter.format(invalidKeyEx, isDirectGeminiMode = true)
+        assertTrue(keyFormatted.needsAiConfig)
+        assertFalse(keyFormatted.isAppCheckError)
+
+        assertTrue(ClinicalAiEngine.shouldFallbackToSecondaryModel(SocketTimeoutException("Read timed out")))
+        assertTrue(ClinicalAiEngine.shouldFallbackToSecondaryModel(JSONException("End of input")))
+        assertTrue(ClinicalAiEngine.shouldFallbackToSecondaryModel(IllegalStateException("Something unexpected happened.")))
+        assertFalse(ClinicalAiEngine.shouldFallbackToSecondaryModel(IllegalStateException("Firebase App Check token is invalid.")))
     }
 }

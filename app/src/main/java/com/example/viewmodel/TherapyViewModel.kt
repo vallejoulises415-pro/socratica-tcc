@@ -3,10 +3,9 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AiErrorFormatter
 import com.example.ai.ClinicalAiEngine
-import com.example.ai.GeminiApiException
 import com.example.data.TherapyRepository
-import com.example.firebase.AppCheckManager
 import com.example.model.ChatMessage
 import com.example.model.MessageSender
 import com.example.model.SessionMode
@@ -216,44 +215,44 @@ class TherapyViewModel(
                 }
             }
 
+            val historyForAi = if (
+                alreadyPersistedUserMsg &&
+                currentMessages.lastOrNull()?.let {
+                    it.parsedSender == MessageSender.USER && it.content.trim() == text
+                } == true
+            ) {
+                currentMessages.dropLast(1)
+            } else {
+                currentMessages
+            }
+
             try {
                 if (session.parsedMode == SessionMode.SOCRATIC_CBT) {
-                    handleSocraticTurn(session, currentMessages, text, nextSeqBase)
+                    handleSocraticTurn(session, historyForAi, text, nextSeqBase)
                 } else {
-                    handleFreudTurn(session, currentMessages, text, nextSeqBase)
+                    handleFreudTurn(session, historyForAi, text, nextSeqBase)
                 }
                 _chatSendState.value = ChatSendState.Idle
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI request timed out", e)
+                val formatted = AiErrorFormatter.format(e, isDirectGeminiMode = aiEngine.isDirectModeActive())
                 _chatSendState.value = ChatSendState.Error(
-                    "La respuesta tardó demasiado. Intenta reenviar.",
-                    failedUserText = text
+                    message = formatted.message,
+                    failedUserText = text,
+                    isAppCheckError = formatted.isAppCheckError,
+                    needsAiConfig = formatted.needsAiConfig
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI turn failed", e)
-                if (e is GeminiApiException) {
-                    _chatSendState.value = ChatSendState.Error(
-                        message = e.userMessage,
-                        failedUserText = text,
-                        isAppCheckError = false,
-                        needsAiConfig = e.isAuthOrKeyError
-                    )
-                } else {
-                    val appCheckFailure = AppCheckManager.isAppCheckException(e)
-                    val message = if (appCheckFailure) {
-                        "Firebase App Check rechazó esta compilación local. Toca «Configurar IA» para usar tu API key gratuita de Google AI Studio (sin App Check) o un token de depuración."
-                    } else {
-                        e.localizedMessage ?: "Error al generar la respuesta terapéutica."
-                    }
-                    _chatSendState.value = ChatSendState.Error(
-                        message = message,
-                        failedUserText = text,
-                        isAppCheckError = appCheckFailure,
-                        needsAiConfig = appCheckFailure
-                    )
-                }
+                val formatted = AiErrorFormatter.format(e, isDirectGeminiMode = aiEngine.isDirectModeActive())
+                _chatSendState.value = ChatSendState.Error(
+                    message = formatted.message,
+                    failedUserText = text,
+                    isAppCheckError = formatted.isAppCheckError,
+                    needsAiConfig = formatted.needsAiConfig
+                )
             }
         }
     }

@@ -88,7 +88,9 @@ object AppCheckManager {
         return "app check" in lower ||
             "appcheck" in lower ||
             "x-firebase-appcheck" in lower ||
-            "app attestation" in lower
+            "app attestation" in lower ||
+            "recaptcha" in lower ||
+            "play integrity" in lower
     }
 
     fun isAppCheckException(throwable: Throwable?): Boolean {

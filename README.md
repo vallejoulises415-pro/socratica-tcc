@@ -14,7 +14,7 @@ Aplicación Android de diálogo socrático para reestructuración cognitivo-cond
 
 - Kotlin + Jetpack Compose (Material 3)
 - Gemini Developer API v1beta (modo directo local con API key del usuario) + Firebase (opcional): Authentication, Cloud Firestore, AI Logic, App Check
-- minSdk 24 · targetSdk 37 · versionName 1.4
+- minSdk 24 · targetSdk 37 · versionName 1.5
 
 ## Compilar
 

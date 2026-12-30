@@ -176,9 +176,11 @@ private fun AuthenticatedWorkspace(
     val recommendedToolCategory by vm.recommendedToolCategory.collectAsStateWithLifecycle()
     var showAppCheckSheet by remember { mutableStateOf(false) }
     var aiConfigRevision by remember { mutableIntStateOf(0) }
+    val isDirectGeminiActive = remember(aiConfigRevision) {
+        GeminiApiKeyManager.isDirectModeActive(context)
+    }
     val isAiReadyLocally = remember(aiConfigRevision) {
-        GeminiApiKeyManager.isDirectModeActive(context) ||
-            AppCheckManager.getSavedDebugToken(context) != null
+        isDirectGeminiActive || AppCheckManager.getSavedDebugToken(context) != null
     }
 
     if (activeSessionId != null) {
@@ -284,7 +286,8 @@ private fun AuthenticatedWorkspace(
                                         localAuthManager.signOut()
                                     }
                                 },
-                                isAiReadyLocally = isAiReadyLocally
+                                isAiReadyLocally = isAiReadyLocally,
+                                isUsingDirectGemini = isDirectGeminiActive
                             )
                         }
 

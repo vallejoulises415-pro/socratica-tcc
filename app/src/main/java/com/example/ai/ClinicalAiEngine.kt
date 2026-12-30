@@ -2,6 +2,7 @@ package com.example.ai
 
 import android.content.Context
 import android.util.Log
+import com.example.firebase.AppCheckManager
 import com.example.model.ChatMessage
 import com.example.model.FreudAiResult
 import com.example.model.ImpulseType
@@ -20,6 +21,7 @@ import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.UnknownException
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -28,13 +30,20 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.EOFException
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 
 private const val TAG = "ClinicalAiEngine"
 private const val PRIMARY_MODEL = PRIMARY_GEMINI_MODEL
 private const val FALLBACK_MODEL = FALLBACK_GEMINI_MODEL
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val PRIMARY_TIMEOUT_MS = 35_000L
+private const val FALLBACK_TIMEOUT_MS = 45_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:404|429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -255,20 +264,8 @@ Si el usuario muestra crisis aguda o riesgo de autolesión, prioriza seguridad i
         createModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, freudSystemInstruction, freudSchema)
     }
 
-    private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
-            return true
-        }
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
-        }
-        return false
-    }
+    fun isDirectModeActive(): Boolean =
+        appContext?.let { GeminiApiKeyManager.isDirectModeActive(it) } == true
 
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
@@ -283,12 +280,47 @@ Si el usuario muestra crisis aguda o riesgo de autolesión, prioriza seguridad i
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
+            if (!shouldFallbackToSecondaryModel(e)) {
                 throw e
             }
-            Log.w(TAG, "Primary model hit transient failure; falling back", e)
+            Log.w(TAG, "Primary model failed (${e.javaClass.simpleName}); falling back to $FALLBACK_MODEL", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+    }
+
+    companion object {
+        internal fun shouldFallbackToSecondaryModel(e: Exception): Boolean {
+            if (AppCheckManager.isAppCheckException(e)) {
+                return false
+            }
+            if (e is GeminiApiException) {
+                return e.isRetryableOrFallback
+            }
+            if (e is ServerException) {
+                val message = e.message.orEmpty().lowercase()
+                if ("app check" in message || "appcheck" in message) {
+                    return false
+                }
+                if (TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                    TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+                ) {
+                    return true
+                }
+                if (NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                    return false
+                }
+                return true
+            }
+            return when (e) {
+                is RequestTimeoutException,
+                is QuotaExceededException,
+                is UnknownException,
+                is IOException,
+                is JSONException,
+                is IllegalStateException -> true
+                else -> true
+            }
+        }
     }
 
     suspend fun generateSocraticTurn(
@@ -332,32 +364,24 @@ Responde únicamente con el JSON siguiendo el esquema.
         """.trimIndent()
 
         val directApiKey = appContext?.let { GeminiApiKeyManager.getActiveApiKey(it) }
-        val jsonText = if (directApiKey != null) {
-            directClient.generateStructuredJson(
+        val json = if (directApiKey != null) {
+            val raw = directClient.generateStructuredJson(
                 apiKey = directApiKey,
                 systemInstruction = socraticSystemPromptText,
                 userPrompt = prompt,
                 responseSchema = DirectGeminiClient.buildSocraticResponseSchema()
             )
+            JSONObject(DirectGeminiClient.stripCodeFences(raw))
         } else {
             runWithFallback(primarySocraticModel, fallbackSocraticModel) { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        buffer.append(delta)
-                    }
+                val raw = model.generateContent(prompt).text.orEmpty()
+                val cleaned = DirectGeminiClient.stripCodeFences(raw)
+                if (cleaned.isBlank()) {
+                    throw IllegalStateException("El asistente no devolvió contenido. Intenta de nuevo.")
                 }
-                buffer.toString()
+                JSONObject(cleaned)
             }
         }
-
-        val cleanedJson = DirectGeminiClient.stripCodeFences(jsonText)
-        if (cleanedJson.isBlank()) {
-            throw IllegalStateException("El asistente no devolvió contenido. Intenta de nuevo.")
-        }
-
-        val json = JSONObject(cleanedJson)
         val rawStage = json.optString("nextStage", session.stage)
         val validStage = SessionStage.entries.firstOrNull {
             it.name == rawStage && it != SessionStage.FREUD_EXPLORE &&
@@ -442,32 +466,24 @@ Responde únicamente con el JSON siguiendo el esquema.
         """.trimIndent()
 
         val directApiKey = appContext?.let { GeminiApiKeyManager.getActiveApiKey(it) }
-        val jsonText = if (directApiKey != null) {
-            directClient.generateStructuredJson(
+        val json = if (directApiKey != null) {
+            val raw = directClient.generateStructuredJson(
                 apiKey = directApiKey,
                 systemInstruction = freudSystemPromptText,
                 userPrompt = prompt,
                 responseSchema = DirectGeminiClient.buildFreudResponseSchema()
             )
+            JSONObject(DirectGeminiClient.stripCodeFences(raw))
         } else {
             runWithFallback(primaryFreudModel, fallbackFreudModel) { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        buffer.append(delta)
-                    }
+                val raw = model.generateContent(prompt).text.orEmpty()
+                val cleaned = DirectGeminiClient.stripCodeFences(raw)
+                if (cleaned.isBlank()) {
+                    throw IllegalStateException("El asistente no devolvió contenido. Intenta de nuevo.")
                 }
-                buffer.toString()
+                JSONObject(cleaned)
             }
         }
-
-        val cleanedJson = DirectGeminiClient.stripCodeFences(jsonText)
-        if (cleanedJson.isBlank()) {
-            throw IllegalStateException("El asistente no devolvió contenido. Intenta de nuevo.")
-        }
-
-        val json = JSONObject(cleanedJson)
         val rawStage = json.optString("nextStage", session.stage)
         val validStage = listOf("FREUD_EXPLORE", "TCC_IMPULSE_ASSESS", "TCC_REGULATION", "COMPLETED")
             .firstOrNull { it == rawStage } ?: session.stage
@@ -586,5 +602,92 @@ Responde únicamente con el JSON siguiendo el esquema.
     private fun pickNonBlank(incoming: String, fallback: String, maxLen: Int): String {
         val trimmed = incoming.trim()
         return (if (trimmed.isNotEmpty()) trimmed else fallback).take(maxLen)
+    }
+}
+
+data class FormattedAiError(
+    val message: String,
+    val isAppCheckError: Boolean,
+    val needsAiConfig: Boolean
+)
+
+object AiErrorFormatter {
+
+    private const val GENERIC_FIREBASE_UNEXPECTED = "Something unexpected happened."
+
+    fun format(error: Throwable, isDirectGeminiMode: Boolean): FormattedAiError {
+        val chain = generateSequence<Throwable>(error) { it.cause }.toList()
+
+        if (error is GeminiApiException) {
+            return FormattedAiError(
+                message = error.userMessage,
+                isAppCheckError = false,
+                needsAiConfig = error.isAuthOrKeyError
+            )
+        }
+
+        if (AppCheckManager.isAppCheckException(error)) {
+            return FormattedAiError(
+                message = "Firebase App Check rechazó esta compilación local. Toca «Configurar IA» para usar tu API key gratuita de Google AI Studio (sin App Check) o un token de depuración.",
+                isAppCheckError = true,
+                needsAiConfig = true
+            )
+        }
+
+        val isNetworkOrTimeout = chain.any { cause ->
+            cause is TimeoutCancellationException ||
+                cause is RequestTimeoutException ||
+                cause is SocketTimeoutException ||
+                cause is UnknownHostException ||
+                cause is ConnectException ||
+                cause is SSLException ||
+                cause is EOFException ||
+                cause is IOException
+        }
+        if (isNetworkOrTimeout) {
+            val message = if (!isDirectGeminiMode) {
+                "La conexión con Firebase AI se interrumpió o tardó demasiado. Reintenta o toca «Configurar IA» para activar el modo directo con tu API key gratuita de Gemini."
+            } else {
+                "La conexión con Gemini se interrumpió o tardó demasiado. Revisa tu señal o Wi-Fi y toca Reintentar."
+            }
+            return FormattedAiError(
+                message = message,
+                isAppCheckError = false,
+                needsAiConfig = !isDirectGeminiMode
+            )
+        }
+
+        if (chain.any { it is JSONException }) {
+            return FormattedAiError(
+                message = "La respuesta de la IA llegó incompleta. Toca Reintentar para pedirla de nuevo.",
+                isAppCheckError = false,
+                needsAiConfig = !isDirectGeminiMode
+            )
+        }
+
+        val deepestMeaningful = chain.asReversed().firstOrNull { cause ->
+            val msg = cause.message?.trim().orEmpty()
+            msg.isNotEmpty() && !msg.equals(GENERIC_FIREBASE_UNEXPECTED, ignoreCase = true)
+        }
+        val detail = when {
+            deepestMeaningful != null -> deepestMeaningful.message?.trim()?.replace(Regex("\\s+"), " ")?.take(140)
+            chain.last() !== error -> chain.last().javaClass.simpleName
+            else -> null
+        }
+        val detailPart = if (!detail.isNullOrBlank()) " ($detail)" else ""
+
+        return if (!isDirectGeminiMode) {
+            FormattedAiError(
+                message = "Firebase AI devolvió un error inesperado$detailPart. Toca «Configurar IA» para cambiar al modo directo con tu API key gratuita de Gemini (más estable en local) o toca Reintentar.",
+                isAppCheckError = false,
+                needsAiConfig = true
+            )
+        } else {
+            FormattedAiError(
+                message = "No se pudo generar la respuesta$detailPart. Toca Reintentar.",
+                isAppCheckError = false,
+                needsAiConfig = false
+            )
+        }
     }
 }
