@@ -10,6 +10,7 @@
     <string name="nickname_sign_in_button">Entrar con mi nickname</string>
     <string name="ethical_disclaimer">Herramienta de autoexploración educativa basada en TCC y psicoanálisis reflexivo. No sustituye atención psicológica o psiquiátrica profesional ni servicios de emergencia.</string>
     <string name="nav_home">Inicio</string>
+    <string name="nav_impulse">Autocontrol</string>
     <string name="nav_sessions">Sesiones</string>
     <string name="nav_actions">Acciones</string>
     <string name="mode_cbt_title">Diálogo Socrático TCC</string>
@@ -20,6 +21,10 @@
     <string name="mode_elena_subtitle">Herramientas prácticas TCC y guiones listos cuando cuesta poner límites o frenar un impulso.</string>
     <string name="mode_manipulation_title">Radar de manipulación</string>
     <string name="mode_manipulation_subtitle">Cuanto más escribas, mejor se detectan tácticas (gaslighting, DARVO, culpa/FOG) con claves de Psicoanálisis y TCC.</string>
+    <string name="mode_impulse_title">Salir de impulsos sexuales</string>
+    <string name="mode_impulse_subtitle">Identifica tensión, presión, necesidad o preocupación; reestructura el bucle con TCC, canaliza con sustitución, grounding o sublimación, y lleva tu economía de fichas.</string>
+    <string name="mode_impulse_discreet_title">Espacio de regulación y hábitos</string>
+    <string name="mode_impulse_discreet_subtitle">Autorregistro privado, respiración guiada, grounding y seguimiento diario 100 % local en tu dispositivo.</string>
     <string name="start_session">Iniciar sesión</string>
     <string name="resume_session">Retomar sesión</string>
     <string name="record_sheet_title">Expediente en vivo</string>

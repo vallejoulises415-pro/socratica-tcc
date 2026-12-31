@@ -101,6 +101,6 @@ jobs:
             gh release create "$TAG" "socratica-tcc-${TAG}.apk" "socratica-tcc-latest.apk" \
               --target "$GITHUB_SHA" \
               --title "Socrática TCC ${TAG}" \
-              --notes "APK de depuración compilado automáticamente desde main (${GITHUB_SHA::7}). Incluye modo local directo con API key gratuita de Gemini (sin bloqueo de Firebase App Check), modelos gemini-3.8-flash / gemini-3.5-flash-lite, generateContent estable y respaldo automático." \
+              --notes "APK de depuración compilado automáticamente desde main (${GITHUB_SHA::7}). Incluye el nuevo módulo privado 100 % local para salir de impulsos sexuales no deseados (raíces, reestructuración TCC offline, sustitución, postergación con respiración/grounding 5-4-3-2-1, sublimación, economía de fichas, registro de pensamientos automáticos en 10 campos, modo discreto y bloqueo con PIN opcional) + modo local directo con API key gratuita de Gemini (gemini-3.8-flash / gemini-3.5-flash-lite)." \
               --latest
           fi

@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.HistoryEdu
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.HistoryEdu
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -56,6 +58,11 @@ import com.example.auth.signOutUser
 import com.example.data.TherapyRepository
 import com.example.firebase.AppCheckManager
 import com.example.firebase.configureAppCheck
+import com.example.impulse.ai.ImpulseAiAdvisor
+import com.example.impulse.data.ImpulsePrivacyManager
+import com.example.impulse.data.LocalImpulseStore
+import com.example.impulse.ui.ImpulseModuleScreen
+import com.example.impulse.viewmodel.ImpulseViewModel
 import com.example.ui.components.AppCheckConfigSheet
 import com.example.ui.screens.ActionsScreen
 import com.example.ui.screens.AuthScreen
@@ -165,6 +172,19 @@ private fun AuthenticatedWorkspace(
         }
     )
 
+    val impulseVm: ImpulseViewModel = viewModel(
+        key = "impulse_${user.authMode.name}_${user.uid}",
+        factory = viewModelFactory {
+            initializer {
+                ImpulseViewModel(
+                    store = LocalImpulseStore(context.applicationContext, user.uid),
+                    privacyManager = ImpulsePrivacyManager(context.applicationContext, user.uid),
+                    aiAdvisor = ImpulseAiAdvisor(context.applicationContext)
+                )
+            }
+        }
+    )
+
     val selectedTab by vm.selectedTab.collectAsStateWithLifecycle()
     val activeSessionId by vm.activeSessionId.collectAsStateWithLifecycle()
     val activeSession by vm.activeSession.collectAsStateWithLifecycle()
@@ -174,6 +194,8 @@ private fun AuthenticatedWorkspace(
     val isCreating by vm.isCreatingSession.collectAsStateWithLifecycle()
     val transientBanner by vm.transientBanner.collectAsStateWithLifecycle()
     val recommendedToolCategory by vm.recommendedToolCategory.collectAsStateWithLifecycle()
+    val impulseStats by impulseVm.stats.collectAsStateWithLifecycle()
+    val impulseDiscreetMode by impulseVm.discreetMode.collectAsStateWithLifecycle()
     var showAppCheckSheet by remember { mutableStateOf(false) }
     var aiConfigRevision by remember { mutableIntStateOf(0) }
     val isDirectGeminiActive = remember(aiConfigRevision) {
@@ -202,6 +224,7 @@ private fun AuthenticatedWorkspace(
 
     val navItems = listOf(
         Triple(AppTab.HOME, stringResource(R.string.nav_home), Icons.Outlined.Home to Icons.Filled.Home),
+        Triple(AppTab.IMPULSE_RECOVERY, stringResource(R.string.nav_impulse), Icons.Outlined.Shield to Icons.Filled.Shield),
         Triple(AppTab.SESSIONS, stringResource(R.string.nav_sessions), Icons.Outlined.HistoryEdu to Icons.Filled.HistoryEdu),
         Triple(AppTab.ACTIONS, stringResource(R.string.nav_actions), Icons.Outlined.TaskAlt to Icons.Filled.TaskAlt)
     )
@@ -287,7 +310,18 @@ private fun AuthenticatedWorkspace(
                                     }
                                 },
                                 isAiReadyLocally = isAiReadyLocally,
-                                isUsingDirectGemini = isDirectGeminiActive
+                                isUsingDirectGemini = isDirectGeminiActive,
+                                impulseStreakDays = impulseStats.currentStreakDays,
+                                impulseDiscreetMode = impulseDiscreetMode,
+                                onOpenImpulseModule = { vm.selectTab(AppTab.IMPULSE_RECOVERY) }
+                            )
+                        }
+
+                        AppTab.IMPULSE_RECOVERY -> {
+                            ImpulseModuleScreen(
+                                vm = impulseVm,
+                                isDirectGeminiActive = isDirectGeminiActive,
+                                onOpenAiSettings = { showAppCheckSheet = true }
                             )
                         }
 

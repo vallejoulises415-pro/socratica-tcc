@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.Button
@@ -69,7 +72,10 @@ fun HomeScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     isAiReadyLocally: Boolean = true,
-    isUsingDirectGemini: Boolean = isAiReadyLocally
+    isUsingDirectGemini: Boolean = isAiReadyLocally,
+    impulseStreakDays: Int = 0,
+    impulseDiscreetMode: Boolean = false,
+    onOpenImpulseModule: () -> Unit = {}
 ) {
     val personaColors = LocalPersonaColors.current
     val firstName = userDisplayName?.trim()?.substringBefore(" ")?.takeIf { it.isNotBlank() }
@@ -213,6 +219,15 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+
+            // Private Local Impulse Recovery Module Card
+            item {
+                ImpulseModuleLaunchCard(
+                    streakDays = impulseStreakDays,
+                    discreetMode = impulseDiscreetMode,
+                    onClick = onOpenImpulseModule
+                )
             }
 
             // Mode 1: Socratic CBT Restructuring Card
@@ -573,6 +588,157 @@ private fun SessionModeLaunchCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImpulseModuleLaunchCard(
+    streakDays: Int,
+    discreetMode: Boolean,
+    onClick: () -> Unit
+) {
+    val personaColors = LocalPersonaColors.current
+    val accent = personaColors.sealGreen
+    val badge = if (discreetMode) "AUTOCONTROL · 100 % PRIVADO" else "MÓDULO PRIVADO TCC · 100 % LOCAL"
+    val title = stringResource(
+        if (discreetMode) R.string.mode_impulse_discreet_title else R.string.mode_impulse_title
+    )
+    val description = stringResource(
+        if (discreetMode) R.string.mode_impulse_discreet_subtitle else R.string.mode_impulse_subtitle
+    )
+    val chips = if (discreetMode) {
+        listOf("Hábitos", "Respiración", "Fichas", "Registro")
+    } else {
+        listOf("Sustitución", "Grounding", "Sublimación", "Fichas")
+    }
+
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            personaColors.sealGreenContainer.copy(alpha = 0.9f),
+                            MaterialTheme.colorScheme.surface
+                        )
+                    )
+                )
+                .padding(20.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(
+                    color = accent.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (streakDays > 0) {
+                        Surface(
+                            color = accent,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = "$streakDays días",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Shield,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                chips.forEach { label ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.2f))
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = onClick,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("start_impulse_module_button")
+            ) {
+                Text(
+                    text = if (discreetMode) "Abrir espacio privado" else "Abrir módulo de autocontrol",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

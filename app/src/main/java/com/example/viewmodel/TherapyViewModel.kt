@@ -34,6 +34,7 @@ private const val TAG = "TherapyViewModel"
 
 enum class AppTab {
     HOME,
+    IMPULSE_RECOVERY,
     SESSIONS,
     ACTIONS
 }

@@ -8,13 +8,14 @@ Aplicación Android de diálogo socrático para reestructuración cognitivo-cond
 - **Personas**: diálogo con el avatar socrático, con Elena y con el diván de Freud, con relevo a un terapeuta TCC enfocado en autocontrol e impulsos.
 - **Historial**: registro de sesiones y acciones para dar seguimiento.
 - **IA clínica**: respuestas generadas con Gemini (`gemini-3.8-flash` con respaldo `gemini-3.5-flash-lite`), usando una API key gratuita de Google AI Studio guardada en local (sin bloqueo de Firebase App Check) o, de forma opcional, Firebase AI Logic con App Check.
+- **Módulo privado de autocontrol e impulsos sexuales (v1.6)**: 100 % local en el dispositivo (sin subida a Firebase), con modo discreto y bloqueo por PIN opcional. Incluye identificación de raíces (tensión, presión, necesidad no expresada, preocupación), reestructuración TCC offline (con profundización opcional de Gemini), 3 vías adaptativas (sustitución, postergación con respiración y grounding 5–4–3–2–1, y sublimación), economía de fichas con calendario y recompensas, y registro de pensamientos automáticos en 10 campos.
 - **Cuenta y datos**: acceso local inmediato por nickname (guardado privado en el dispositivo) u opcionalmente autenticación con Google y respaldo en Cloud Firestore.
 
 ## Tecnología
 
 - Kotlin + Jetpack Compose (Material 3)
 - Gemini Developer API v1beta (modo directo local con API key del usuario) + Firebase (opcional): Authentication, Cloud Firestore, AI Logic, App Check
-- minSdk 24 · targetSdk 37 · versionName 1.5
+- minSdk 24 · targetSdk 37 · versionName 1.6
 
 ## Compilar
 
