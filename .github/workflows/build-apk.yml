@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -84,3 +84,23 @@ jobs:
           name: socratica-tcc-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publicar APK directo en GitHub Releases
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1)
+          TAG="v${VERSION}"
+          APK_SRC=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          cp "$APK_SRC" "socratica-tcc-${TAG}.apk"
+          cp "$APK_SRC" "socratica-tcc-latest.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "socratica-tcc-${TAG}.apk" "socratica-tcc-latest.apk" --clobber
+          else
+            gh release create "$TAG" "socratica-tcc-${TAG}.apk" "socratica-tcc-latest.apk" \
+              --target "$GITHUB_SHA" \
+              --title "Socrática TCC ${TAG}" \
+              --notes "APK de depuración compilado automáticamente desde main (${GITHUB_SHA::7}). Incluye modo local directo con API key gratuita de Gemini (sin bloqueo de Firebase App Check), modelos gemini-3.8-flash / gemini-3.5-flash-lite, generateContent estable y respaldo automático." \
+              --latest
+          fi
